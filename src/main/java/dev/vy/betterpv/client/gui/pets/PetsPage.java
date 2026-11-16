@@ -432,7 +432,7 @@ public final class PetsPage {
 			font,
 			trim(font, pet.displayName(), contentW - ITEM_ICON - 6),
 			cx + ITEM_ICON + 4,
-			cy + (ITEM_ICON - font.lineHeight) / 2,
+			PvDraw.centeredTextY(font, cy, ITEM_ICON),
 			SkyBlockItemFactory.tierArgb(pet.tier())
 		);
 		cy += ITEM_ICON + 8;
@@ -489,7 +489,7 @@ public final class PetsPage {
 				font,
 				trim(font, heldName, contentW - ITEM_ICON - 6),
 				cx + ITEM_ICON + 4,
-				cy + (ITEM_ICON - font.lineHeight) / 2,
+				PvDraw.centeredTextY(font, cy, ITEM_ICON),
 				heldColor
 			);
 			cy += ITEM_ICON + 6;

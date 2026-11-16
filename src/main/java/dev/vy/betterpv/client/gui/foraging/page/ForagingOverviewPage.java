@@ -194,7 +194,7 @@ public final class ForagingOverviewPage {
 				&& selected.equalsIgnoreCase(song.id());
 			g.item(book, bx, by);
 			String pctText = Math.round(pct) + "%";
-			PvDraw.text(g, font, pctText, bx + ICON + 2, by + Math.max(0, (ICON - font.lineHeight) / 2),
+			PvDraw.text(g, font, pctText, bx + ICON + 2, PvDraw.centeredTextY(font, by, ICON),
 				isSelected ? ENABLED : PvDraw.COLOR_ACCENT);
 			List<PvTooltip.Line> tip = new ArrayList<>();
 			tip.add(PvTooltip.Line.title(song.name(), PvDraw.COLOR_TEXT));

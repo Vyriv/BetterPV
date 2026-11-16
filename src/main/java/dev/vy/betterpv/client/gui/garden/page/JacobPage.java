@@ -94,7 +94,7 @@ public final class JacobPage {
 				int textX = lx + ICON + 4;
 				int nameMax = Math.max(8, lw - ICON - 8 - orbsW);
 				String shown = GardenUi.trim(font, medal.name(), nameMax);
-				PvDraw.text(g, font, shown, textX, cy + (rowH - font.lineHeight) / 2, PvDraw.COLOR_TEXT);
+				PvDraw.text(g, font, shown, textX, PvDraw.centeredTextY(font, cy, rowH), PvDraw.COLOR_TEXT);
 				drawMedalOrbs(g, lx + lw - orbsW, cy + (rowH - ORB) / 2, medal.filled());
 				String tipMedal = switch (medal.filled()) {
 					case 1 -> "Bronze";
@@ -222,7 +222,7 @@ public final class JacobPage {
 				if (!medalLabel.isBlank()) {
 					right = medalLabel + "  " + right;
 				}
-				GardenUi.drawPair(g, font, c.cropName(), right, textX, yy + (rowH - font.lineHeight) / 2, textW,
+				GardenUi.drawPair(g, font, c.cropName(), right, textX, PvDraw.centeredTextY(font, yy, rowH), textW,
 					PvDraw.COLOR_TEXT, medalColor(c.medal()));
 				List<PvTooltip.Line> tip = new ArrayList<>();
 				tip.add(PvTooltip.Line.of(c.cropName(), PvDraw.COLOR_TEXT));
@@ -310,7 +310,7 @@ public final class JacobPage {
 				int textX = rx + ICON + 4;
 				int textW = rw - ICON - 4;
 				GardenUi.drawPair(g, font, pb.name(), FormatUtil.commas(pb.amount()), textX,
-					yy + (rowH - font.lineHeight) / 2, textW, PvDraw.COLOR_TEXT, PvDraw.COLOR_ACCENT);
+					PvDraw.centeredTextY(font, yy, rowH), textW, PvDraw.COLOR_TEXT, PvDraw.COLOR_ACCENT);
 				List<PvTooltip.Line> tip = new ArrayList<>();
 				tip.add(PvTooltip.Line.of(pb.name(), PvDraw.COLOR_TEXT));
 				tip.add(PvTooltip.Line.of(FormatUtil.commas(pb.amount()) + " collected", PvDraw.COLOR_MUTED));

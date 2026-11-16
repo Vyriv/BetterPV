@@ -344,7 +344,7 @@ public final class InventoryPage {
 			PvDraw.textCentered(
 				g, font, "Sacks",
 				x + w / 2,
-				backY + (PAGE_BTN - font.lineHeight) / 2,
+				PvDraw.centeredTextY(font, backY, PAGE_BTN),
 				PvDraw.COLOR_MUTED
 			);
 			return;
@@ -914,7 +914,7 @@ public final class InventoryPage {
 		boolean hovered = clickable && mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh;
 		PvDraw.fill(g, bx, by, bw, bh, hovered ? 0xFF2A3A55 : 0xFF16161E);
 		g.outline(bx, by, bw, bh, hovered ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER);
-		PvDraw.textCentered(g, font, label, bx + bw / 2, by + 2, PvDraw.COLOR_TEXT);
+		PvDraw.textCentered(g, font, label, bx + bw / 2, PvDraw.centeredTextY(font, by, bh), PvDraw.COLOR_TEXT);
 		if (clickable) {
 			this.pageHits.add(new RunnableHit(bx, by, bw, bh, action));
 		}
@@ -1312,7 +1312,7 @@ public final class InventoryPage {
 		}
 		if (sideW > 8) {
 			PvDraw.text(g, font, trimComponent(font, SkyBlockStats.powerName(loadout.powerStone()), sideW),
-				sideX, armorY + (SLOT - font.lineHeight) / 2);
+				sideX, PvDraw.centeredTextY(font, armorY, SLOT));
 		}
 	}
 
@@ -1400,7 +1400,7 @@ public final class InventoryPage {
 			font,
 			trimToWidth(font, petText, Math.max(20, metaW - SLOT - 4)),
 			metaX + SLOT + 4,
-			my + (SLOT - font.lineHeight) / 2,
+			PvDraw.centeredTextY(font, my, SLOT),
 			petColor
 		);
 	}
@@ -1504,7 +1504,7 @@ public final class InventoryPage {
 		if (font.width(label) > labelMax) {
 			label = trimToWidth(font, label, labelMax);
 		}
-		PvDraw.textCentered(g, font, label, x + w / 2, y + (PAGE_BTN - font.lineHeight) / 2, PvDraw.COLOR_MUTED);
+		PvDraw.textCentered(g, font, label, x + w / 2, PvDraw.centeredTextY(font, y, PAGE_BTN), PvDraw.COLOR_MUTED);
 	}
 
 	private void drawPageButton(
@@ -1524,7 +1524,7 @@ public final class InventoryPage {
 		int border = searchHighlight ? SEARCH_HIGHLIGHT : hovered ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER;
 		PvDraw.fill(g, x, y, PAGE_BTN, PAGE_BTN, bg);
 		g.outline(x, y, PAGE_BTN, PAGE_BTN, border);
-		PvDraw.textCentered(g, font, label, x + PAGE_BTN / 2, y + (PAGE_BTN - font.lineHeight) / 2, enabled ? PvDraw.COLOR_TEXT : PvDraw.COLOR_MUTED);
+		PvDraw.textCentered(g, font, label, x + PAGE_BTN / 2, PvDraw.centeredTextY(font, y, PAGE_BTN), enabled ? PvDraw.COLOR_TEXT : PvDraw.COLOR_MUTED);
 		if (enabled) {
 			this.pageHits.add(new RunnableHit(x, y, PAGE_BTN, PAGE_BTN, action));
 		}

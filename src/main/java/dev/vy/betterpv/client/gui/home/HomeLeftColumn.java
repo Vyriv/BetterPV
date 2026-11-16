@@ -482,7 +482,7 @@ final class HomeLeftColumn {
 			this.cachedStatusDrawn = statusText(font::width, statusLabel, statusW);
 		}
 		PvDraw.textCentered(g, font, this.cachedStatusDrawn, statusX + statusW / 2,
-			statusY + (statusH - font.lineHeight) / 2, statusColor);
+			PvDraw.centeredTextY(font, statusY, statusH), statusColor);
 		return modelBox;
 	}
 

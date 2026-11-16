@@ -94,7 +94,7 @@ public final class EssenceShopColumn {
 			if (font.width(left) > nameAvail) {
 				left = trimToWidth(font, left, nameAvail);
 			}
-			int textY = ly + Math.max(0, (rowH - font.lineHeight) / 2);
+			int textY = PvDraw.centeredTextY(font, ly, rowH);
 			int valueColor = perk.maxed() ? MAXED_COLOR : PvDraw.COLOR_TEXT;
 			PvDraw.text(g, font, left, x + labelX, textY, PvDraw.COLOR_MUTED);
 			PvDraw.textRight(g, font, right, x + w, textY, valueColor);

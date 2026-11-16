@@ -949,7 +949,7 @@ public final class ProfileViewerScreen extends Screen {
 		this.playerSearch.setWidth(Math.max(20, boxW - inset * 2));
 		this.playerSearch.setHeight(textH);
 		this.playerSearch.setX(boxX + inset);
-		this.playerSearch.setY(boxY + Math.max(0, (InventorySplitLayout.SEARCH_H - textH) / 2));
+		this.playerSearch.setY(PvDraw.centeredTextY(this.font, boxY, InventorySplitLayout.SEARCH_H));
 		this.playerSearch.setVisible(true);
 		this.playerSearch.extractWidgetRenderState(g, 0, 0, 0f);
 		if (this.playerSearch.getValue().isEmpty() && !focused) {

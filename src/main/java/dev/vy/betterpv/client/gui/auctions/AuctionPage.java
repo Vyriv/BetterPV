@@ -443,7 +443,7 @@ public final class AuctionPage {
 			PvDraw.textCentered(
 				g, font, label,
 				this.loadMoreX + this.loadMoreW / 2,
-				this.loadMoreY + (LOAD_MORE_H - font.lineHeight) / 2,
+				PvDraw.centeredTextY(font, this.loadMoreY, LOAD_MORE_H),
 				PvDraw.COLOR_TEXT
 			);
 		}
@@ -589,7 +589,7 @@ public final class AuctionPage {
 		String price = FormatUtil.shortCoins(listing.price());
 		int priceW = font.width(price);
 		int textX = x + ITEM + 4;
-		int textY = y + (ROW_H - font.lineHeight) / 2;
+		int textY = PvDraw.centeredTextY(font, y, ROW_H);
 		int textMax = Math.max(12, w - ITEM - 8 - priceW - 4);
 
 		String name = listing.itemName() == null || listing.itemName().isBlank() ? "?" : listing.itemName();

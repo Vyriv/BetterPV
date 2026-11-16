@@ -127,9 +127,22 @@ public final class PvDraw {
 			int pairH = Math.max(Math.max(1, iconSize), Math.max(1, lineHeight));
 			int pairTop = rowY + Math.max(0, (Math.max(1, rowH) - pairH) / 2);
 			int iconY = pairTop + Math.max(0, (pairH - iconSize) / 2);
-			int textY = pairTop + Math.max(0, (pairH - lineHeight) / 2);
+			int textY = pairTop + Math.max(0, (pairH - capHeight(lineHeight)) / 2);
 			return new IconTextAlign(iconY, textY);
 		}
+	}
+
+	/**
+	 * Visible glyph height of one line. Vanilla glyphs fill the top 7 rows of the 9px line; the
+	 * rest is shadow, descenders and spacing, so centring the whole line box sits text ~1px high.
+	 */
+	public static int capHeight(int lineHeight) {
+		return Math.max(1, lineHeight - 2);
+	}
+
+	/** Text Y that visually centres one line inside a box of height {@code h} starting at {@code top}. */
+	public static int centeredTextY(Font font, int top, int h) {
+		return top + (h - capHeight(font.lineHeight)) / 2;
 	}
 
 	public static int width(Font font, Component value) {

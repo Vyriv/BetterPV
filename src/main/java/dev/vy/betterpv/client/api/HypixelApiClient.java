@@ -936,7 +936,7 @@ public final class HypixelApiClient {
 
 	/**
 	 * Public username history (oldest to newest).
-	 * Parallel Laby + Crafty + NameMC; Ashcon only if all miss.
+	 * Parallel Laby + Crafty; Ashcon only if both miss.
 	 */
 	public static CompletableFuture<Optional<com.google.gson.JsonArray>> usernameHistory(UUID uuid) {
 		String id = undashed(uuid);
@@ -954,17 +954,10 @@ public final class HypixelApiClient {
 					BetterPV.LOGGER.warn("Crafty name history future failed for {}", labyId, error);
 					return Optional.empty();
 				});
-		CompletableFuture<Optional<com.google.gson.JsonArray>> namemc =
-			CompletableFuture.supplyAsync(() -> fetchNameMcNameHistory(labyId), EXECUTOR)
-				.exceptionally(error -> {
-					BetterPV.LOGGER.warn("NameMC name history future failed for {}", labyId, error);
-					return Optional.empty();
-				});
-		return CompletableFuture.allOf(laby, crafty, namemc).thenApply(ignored -> {
+		return CompletableFuture.allOf(laby, crafty).thenApply(ignored -> {
 			com.google.gson.JsonArray merged = new com.google.gson.JsonArray();
 			mergeNameHistory(merged, laby.join());
 			mergeNameHistory(merged, crafty.join());
-			mergeNameHistory(merged, namemc.join());
 			if (merged.size() == 0) {
 				mergeNameHistory(merged, fetchAshconNameHistory(id));
 			}
@@ -1084,94 +1077,6 @@ public final class HypixelApiClient {
 			BetterPV.LOGGER.warn("Crafty name history parse failed for {}", uuidPath, exception);
 			return Optional.empty();
 		}
-	}
-
-	/**
-	 * NameMC has no documented JSON name-history API - only the public profile HTML.
-	 * Fetched once on user click; redacted rows ({@code &mdash;}) are skipped.
-	 */
-	private static Optional<com.google.gson.JsonArray> fetchNameMcNameHistory(String uuidPath) {
-		if (uuidPath == null || uuidPath.isBlank()) {
-			return Optional.empty();
-		}
-		try {
-			URI uri = URI.create("https://namemc.com/profile/" + uuidPath);
-			HttpRequest request = HttpRequest.newBuilder(uri)
-				.timeout(NAME_HISTORY_TIMEOUT)
-				.header("User-Agent", BROWSER_UA)
-				.header("Accept", "text/html,application/xhtml+xml")
-				.header("Accept-Language", "en-US,en;q=0.9")
-				.GET()
-				.build();
-			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-			if (response.statusCode() < 200 || response.statusCode() >= 300
-				|| response.body() == null || response.body().isBlank()) {
-				return Optional.empty();
-			}
-			return parseNameMcHistoryHtml(response.body());
-		} catch (IOException | InterruptedException exception) {
-			BetterPV.LOGGER.warn("NameMC name history failed for {}", uuidPath, exception);
-			if (exception instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			return Optional.empty();
-		} catch (RuntimeException exception) {
-			if (!SoftDataFailure.isSoft(exception)) {
-				throw exception;
-			}
-			BetterPV.LOGGER.warn("NameMC name history parse failed for {}", uuidPath, exception);
-			return Optional.empty();
-		}
-	}
-
-	private static Optional<com.google.gson.JsonArray> parseNameMcHistoryHtml(String html) {
-		if (html == null || html.isBlank()) {
-			return Optional.empty();
-		}
-		int start = html.indexOf("<strong>Name History</strong>");
-		if (start < 0) {
-			return Optional.empty();
-		}
-		int end = html.indexOf("</table>", start);
-		if (end < 0) {
-			end = Math.min(html.length(), start + 80_000);
-		}
-		String chunk = html.substring(start, end);
-		com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-		// Desktop rows only (skip mobile duplicate rows).
-		java.util.regex.Pattern row = java.util.regex.Pattern.compile(
-			"<tr>(?!\\s*class=\"d-lg-none)[\\s\\S]*?</tr>",
-			java.util.regex.Pattern.CASE_INSENSITIVE
-		);
-		java.util.regex.Pattern nameLink = java.util.regex.Pattern.compile(
-			"href=\"/search\\?q=([^\"]+)\"[^>]*>([^<]+)</a>"
-		);
-		java.util.regex.Pattern timePat = java.util.regex.Pattern.compile(
-			"datetime=\"([^\"]+)\""
-		);
-		java.util.regex.Matcher rows = row.matcher(chunk);
-		while (rows.find()) {
-			String tr = rows.group();
-			if (!tr.contains("fw-bold")) {
-				continue;
-			}
-			java.util.regex.Matcher nm = nameLink.matcher(tr);
-			if (!nm.find()) {
-				continue; // redacted (&mdash;) or empty
-			}
-			String name = nm.group(2).trim();
-			if (name.isBlank() || "-".equals(name) || "&mdash;".equalsIgnoreCase(name)) {
-				continue;
-			}
-			JsonObject normalized = new JsonObject();
-			normalized.addProperty("username", name);
-			java.util.regex.Matcher tm = timePat.matcher(tr);
-			if (tm.find()) {
-				normalized.addProperty("changed_at", tm.group(1));
-			}
-			out.add(normalized);
-		}
-		return out.size() == 0 ? Optional.empty() : Optional.of(out);
 	}
 
 	private static void mergeNameHistory(com.google.gson.JsonArray into, Optional<com.google.gson.JsonArray> source) {

@@ -95,7 +95,7 @@ public final class RiftInventoryPage {
 		if (font.width(label) > labelMax) {
 			label = RiftUi.trim(font, label, labelMax);
 		}
-		PvDraw.textCentered(g, font, label, x + w / 2, y + (PAGE_BTN - font.lineHeight) / 2, PvDraw.COLOR_MUTED);
+		PvDraw.textCentered(g, font, label, x + w / 2, PvDraw.centeredTextY(font, y, PAGE_BTN), PvDraw.COLOR_MUTED);
 	}
 
 	private void drawPageButton(
@@ -107,7 +107,7 @@ public final class RiftInventoryPage {
 		int border = hovered ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER;
 		PvDraw.fill(g, x, y, PAGE_BTN, PAGE_BTN, bg);
 		g.outline(x, y, PAGE_BTN, PAGE_BTN, border);
-		PvDraw.textCentered(g, font, label, x + PAGE_BTN / 2, y + (PAGE_BTN - font.lineHeight) / 2,
+		PvDraw.textCentered(g, font, label, x + PAGE_BTN / 2, PvDraw.centeredTextY(font, y, PAGE_BTN),
 			enabled ? PvDraw.COLOR_TEXT : PvDraw.COLOR_MUTED);
 		if (enabled) {
 			ui.hits.add(new RiftUi.RunnableHit(x, y, PAGE_BTN, PAGE_BTN, action));

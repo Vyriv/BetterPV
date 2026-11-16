@@ -252,7 +252,7 @@ public final class CrimsonOverviewPage {
 		int ix = x + pad;
 		int iy = y + pad;
 		drawItemIcon(g, icon, ix, iy, iconSize);
-		int textY = iy + Math.max(0, (iconSize - font.lineHeight) / 2);
+		int textY = PvDraw.centeredTextY(font, iy, iconSize);
 		PvDraw.text(g, font, name, ix + iconSize + 3, textY, color);
 
 		int statY = iy + iconSize + 2;
@@ -310,7 +310,7 @@ public final class CrimsonOverviewPage {
 		CrimsonSnapshot.DojoScore score = snapshot.dojo(challenge);
 		int icon = 16;
 		drawItemIcon(g, dojoIcon(challenge), x, y, icon);
-		int textY = y + Math.max(0, (icon - font.lineHeight) / 2);
+		int textY = PvDraw.centeredTextY(font, y, icon);
 		PvDraw.text(g, font, challenge.label(), x + icon + 3, textY, PvDraw.COLOR_TEXT);
 
 		int ly = y + icon + 1;

@@ -329,7 +329,7 @@ final class ProfileSelectorController {
 			}
 			PvDraw.text(
 				g, font, choice.cuteName(),
-				layout.menuX() + PROFILE_MENU_PAD, cy + 2,
+				layout.menuX() + PROFILE_MENU_PAD, PvDraw.centeredTextY(font, cy, layout.lineH()),
 				choice.selected() ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT
 			);
 			ItemStack badge = profileModeBadge(choice);
@@ -338,7 +338,7 @@ final class ProfileSelectorController {
 				int badgeY = cy + 1 + Math.max(0, (layout.lineH() - 2 - PROFILE_BADGE_SIZE) / 2);
 				MiningUi.drawItemIcon(g, badge, badgeX, badgeY, PROFILE_BADGE_SIZE);
 			}
-			drawProfileCoopCounts(g, font, choice, layout.menuX(), layout.menuW(), cy + 2);
+			drawProfileCoopCounts(g, font, choice, layout.menuX(), layout.menuW(), PvDraw.centeredTextY(font, cy, layout.lineH()));
 			cy += layout.lineH();
 		}
 	}

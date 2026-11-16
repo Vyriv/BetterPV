@@ -57,7 +57,7 @@ final class BestiarySplitLayout {
 			+ FormatUtil.commas(bestiaryPage.totalMaxTiers())
 			+ "  ·  Milestone "
 			+ FormatUtil.commas(bestiaryPage.milestone());
-		PvDraw.text(g, font, header, x + 6, y + (searchH - font.lineHeight) / 2, PvDraw.COLOR_MUTED);
+		PvDraw.text(g, font, header, x + 6, PvDraw.centeredTextY(font, y, searchH), PvDraw.COLOR_MUTED);
 
 		int bodyY = y + searchH + searchGap;
 		int bodyH = h - searchH - searchGap;

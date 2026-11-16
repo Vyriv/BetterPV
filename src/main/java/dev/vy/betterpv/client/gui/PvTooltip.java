@@ -532,15 +532,16 @@ public final class PvTooltip {
 		Line line,
 		Metrics metrics,
 		int boxX,
-		int ty,
+		int slotTop,
 		int boxW,
 		int lineH
 	) {
 		int innerLeft = boxX + PAD;
 		int innerRight = boxX + boxW - PAD;
+		int ty = slotTextY(font, slotTop, lineH);
 		switch (line.kind()) {
 			case DIVIDER -> {
-				int mid = ty + DIVIDER_H / 2;
+				int mid = slotTop + DIVIDER_H / 2;
 				PvDraw.fill(g, innerLeft, mid, boxW - PAD * 2, 1, PvDraw.COLOR_DIVIDER);
 			}
 			case BLANK -> {
@@ -648,10 +649,15 @@ public final class PvTooltip {
 		int ty = y + pad;
 		for (Component line : rendered) {
 			if (!line.getString().isEmpty()) {
-				PvDraw.text(g, font, line, x + pad, ty);
+				PvDraw.text(g, font, line, x + pad, slotTextY(font, ty, lineH));
 			}
 			ty += lineH;
 		}
+	}
+
+	// Lines own a slot taller than the glyphs; centre the glyphs in it instead of pinning them to the top.
+	private static int slotTextY(Font font, int slotTop, int lineH) {
+		return PvDraw.centeredTextY(font, slotTop, Math.max(lineH, font.lineHeight));
 	}
 
 	private record Metrics(int contentW, int maxLabel, int maxValue, int maxMeta, List<Integer> heights) {

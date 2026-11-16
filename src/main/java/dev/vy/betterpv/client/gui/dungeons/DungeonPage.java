@@ -448,7 +448,7 @@ public final class DungeonPage {
 		g.outline(row.fieldX, row.fieldY, row.fieldW, row.fieldH, fieldBorder);
 
 		int textX = row.fieldX + 3;
-		int textY = row.fieldY + Math.max(0, (row.fieldH - font.lineHeight) / 2);
+		int textY = PvDraw.centeredTextY(font, row.fieldY, row.fieldH);
 		if (text.isEmpty()) {
 			String hint = Component.translatable(hintKey).getString();
 			PvDraw.text(g, font, trimToWidth(font, hint, row.fieldW - 6), textX, textY, HINT_COLOR);
@@ -475,7 +475,7 @@ public final class DungeonPage {
 		PvDraw.textCentered(
 			g, font, calc,
 			row.btnX + row.btnW / 2,
-			row.btnY + (row.btnH - font.lineHeight) / 2,
+			PvDraw.centeredTextY(font, row.btnY, row.btnH),
 			PvDraw.COLOR_TEXT
 		);
 	}

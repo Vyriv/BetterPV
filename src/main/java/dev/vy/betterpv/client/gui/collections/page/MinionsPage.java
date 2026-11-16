@@ -354,7 +354,7 @@ public final class MinionsPage {
 			g, font,
 			CollectionsUi.trim(font, minion.displayName(), contentW - ITEM_ICON - 6),
 			cx + ITEM_ICON + 4,
-			cy + (ITEM_ICON - font.lineHeight) / 2,
+			PvDraw.centeredTextY(font, cy, ITEM_ICON),
 			PvDraw.COLOR_TEXT
 		);
 		cy += ITEM_ICON + 4;

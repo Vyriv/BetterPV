@@ -210,7 +210,7 @@ final class SearchHistoryMenu {
 			}
 			MiningUi.drawItemIcon(g, this.icon, l.x() + PAD, rowY + (l.rowH() - ICON) / 2, ICON);
 			String name = font.plainSubstrByWidth(shown.get(i).name(), nameW);
-			PvDraw.text(g, font, name, nameX, rowY + ROW_PAD / 2, i == hoverRow ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT);
+			PvDraw.text(g, font, name, nameX, PvDraw.centeredTextY(font, rowY, l.rowH()), i == hoverRow ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT);
 		}
 	}
 }

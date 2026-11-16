@@ -125,7 +125,7 @@ public final class ItemValueOverlay {
 			titleX += 20;
 		}
 		PvDraw.textBold(g, font, trim(font, this.title, this.panelW - PAD * 2 - CLOSE_SIZE - 24),
-			titleX, this.panelY + PAD + (16 - font.lineHeight) / 2, titleColor(this.breakdown));
+			titleX, PvDraw.centeredTextY(font, this.panelY + PAD, 16), titleColor(this.breakdown));
 
 		this.closeX = this.panelX + this.panelW - PAD - CLOSE_SIZE;
 		this.closeY = this.panelY + PAD;
@@ -343,7 +343,7 @@ public final class ItemValueOverlay {
 	}
 
 	private static void drawRow(GuiGraphicsExtractor g, Font font, Row row, int x, int y, int w) {
-		int textY = y + Math.max(0, (row.height - font.lineHeight) / 2);
+		int textY = PvDraw.centeredTextY(font, y, row.height);
 		switch (row.kind) {
 			case SPACER -> {
 			}

@@ -301,7 +301,7 @@ public final class MuseumPage {
 		PvDraw.fill(g, btnX, btnY, btnW, btnH, ITEM_SLOT_BG);
 		g.outline(btnX, btnY, btnW, btnH,
 			hoverRefresh && refreshEnabled ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER);
-		PvDraw.textCentered(g, font, refreshLabel, btnX + btnW / 2, btnY + (btnH - font.lineHeight) / 2,
+		PvDraw.textCentered(g, font, refreshLabel, btnX + btnW / 2, PvDraw.centeredTextY(font, btnY, btnH),
 			refreshEnabled ? ENABLED : DISABLED);
 
 		ly += font.lineHeight + 6;
@@ -468,7 +468,7 @@ public final class MuseumPage {
 			int textX = lx + LIST_ICON + 3;
 			int nameMax = Math.max(8, lw - LIST_ICON - 3 - priceW - 4);
 			String name = trimToWidth(font, row.name(), nameMax);
-			int textY = by + Math.max(0, (LIST_ICON - font.lineHeight) / 2);
+			int textY = PvDraw.centeredTextY(font, by, LIST_ICON);
 			PvDraw.text(g, font, name, textX, textY, row.nameColor());
 			PvDraw.text(g, font, price, lx + lw - priceW, textY, PvDraw.COLOR_GOLD);
 			if (hovered) {

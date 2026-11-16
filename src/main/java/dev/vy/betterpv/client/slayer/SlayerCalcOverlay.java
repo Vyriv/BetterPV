@@ -116,7 +116,7 @@ public final class SlayerCalcOverlay {
 
 		int itemY = y + Math.max(0, (Math.max(16, font.lineHeight) - 16) / 2);
 		g.item(new ItemStack(result.item()), x, itemY);
-		int bossTextY = y + Math.max(0, (Math.max(16, font.lineHeight) - font.lineHeight) / 2);
+		int bossTextY = PvDraw.centeredTextY(font, y, Math.max(16, font.lineHeight));
 		PvDraw.text(g, font, "Slayer Boss:", x + 18, bossTextY, COLOR_LABEL);
 		int bossX = x + 18 + font.width("Slayer Boss: ");
 		PvDraw.text(

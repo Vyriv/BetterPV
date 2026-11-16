@@ -204,7 +204,7 @@ final class InventorySplitLayout {
 		int inset = 4;
 		// Unbordered EditBox draws text at getY() (not vertically centred) - match the box.
 		int textH = Math.max(8, font.lineHeight);
-		int textY = y + Math.max(0, (SEARCH_H - textH) / 2);
+		int textY = PvDraw.centeredTextY(font, y, SEARCH_H);
 		inventorySearch.setWidth(Math.max(20, w - inset * 2));
 		inventorySearch.setHeight(textH);
 		inventorySearch.setX(x + inset);

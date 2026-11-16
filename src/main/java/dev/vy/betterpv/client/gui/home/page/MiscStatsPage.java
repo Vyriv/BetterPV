@@ -623,7 +623,7 @@ public final class MiscStatsPage {
 			case LOADING -> PvDraw.COLOR_MUTED;
 			case IDLE -> PvDraw.COLOR_ACCENT;
 		};
-		PvDraw.textCentered(g, font, trim(font, label, bw - 8), x + bw / 2, y + (bh - font.lineHeight) / 2, color);
+		PvDraw.textCentered(g, font, trim(font, label, bw - 8), x + bw / 2, PvDraw.centeredTextY(font, y, bh), color);
 
 		List<PvTooltip.Line> tip = new ArrayList<>();
 		tip.add(PvTooltip.Line.title("Guild", PvDraw.COLOR_TEXT));

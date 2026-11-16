@@ -203,7 +203,7 @@ final class SocialsMenu {
 			}
 			MiningUi.drawItemIcon(g, icon(site, viewed), l.x() + PAD, rowY + (l.rowH() - ICON) / 2, ICON);
 			int nameColor = !available ? PvDraw.COLOR_MUTED : i == hoverRow ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT;
-			PvDraw.text(g, font, site.label(), nameX, rowY + ROW_PAD / 2, nameColor);
+			PvDraw.text(g, font, site.label(), nameX, PvDraw.centeredTextY(font, rowY, l.rowH()), nameColor);
 		}
 	}
 

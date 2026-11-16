@@ -215,7 +215,7 @@ public final class MiningOverviewPage {
 
 		int textX = x + CRYSTAL_ICON + 4;
 		int textW = Math.max(8, w - CRYSTAL_ICON - 4);
-		int textY = y + Math.max(0, (cellH - font.lineHeight) / 2);
+		int textY = PvDraw.centeredTextY(font, y, cellH);
 		String name = MiningUi.trim(font, c.name(), Math.max(8, textW - font.width(state) - 6));
 		PvDraw.text(g, font, name, textX, textY, nameColor);
 		PvDraw.textRight(g, font, state, textX + textW, textY, stateColor);

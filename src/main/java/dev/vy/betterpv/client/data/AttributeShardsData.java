@@ -5,16 +5,19 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** NEU {@code attribute_shards.json} catalog + level costs. */
 public final class AttributeShardsData {
@@ -47,15 +50,23 @@ public final class AttributeShardsData {
 	}
 
 	public static void ensureLoaded() {
-		if (loaded) {
+		if (loaded && !defs.isEmpty()) {
+			return;
+		}
+		if (loaded && NeuRepoCache.isFullLoadDone()) {
 			return;
 		}
 		synchronized (AttributeShardsData.class) {
-			if (loaded) {
+			if (loaded && !defs.isEmpty()) {
+				return;
+			}
+			if (loaded && NeuRepoCache.isFullLoadDone()) {
 				return;
 			}
 			loadFromDisk();
-			loaded = true;
+			if (!defs.isEmpty() || NeuRepoCache.isFullLoadDone()) {
+				loaded = true;
+			}
 		}
 	}
 
@@ -155,10 +166,9 @@ public final class AttributeShardsData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(System.getProperty("user.home"),
-			".betterpv", "neu-repo", "repo", "constants", "attribute_shards.json");
-		if (!Files.isRegularFile(path)) {
-			BetterPV.LOGGER.debug("Attribute shards missing at {}", path);
+		Path path = NeuRepoCache.constantsFile("attribute_shards.json");
+		if (path == null || !Files.isRegularFile(path)) {
+			BetterPV.LOGGER.debug("Attribute shards missing");
 			defs = List.of();
 			byStackId = Map.of();
 			costsByRarity = Map.of();
@@ -188,6 +198,23 @@ public final class AttributeShardsData {
 			}
 			costsByRarity = Map.copyOf(costs);
 
+			// NEU marks fusion-only shards (e.g. Chameleon) that cannot be syphoned into attributes.
+			Set<String> unconsumable = new HashSet<>();
+			if (root.has("unconsumable_attributes") && root.get("unconsumable_attributes").isJsonArray()) {
+				for (JsonElement el : root.getAsJsonArray("unconsumable_attributes")) {
+					if (el == null || !el.isJsonPrimitive()) {
+						continue;
+					}
+					try {
+						String id = el.getAsString();
+						if (id != null && !id.isBlank()) {
+							unconsumable.add(id.trim().toUpperCase(Locale.ROOT));
+						}
+					} catch (IllegalStateException | ClassCastException | UnsupportedOperationException ignored) {
+					}
+				}
+			}
+
 			List<Def> list = new ArrayList<>();
 			Map<String, Def> map = new LinkedHashMap<>();
 			if (root.has("attributes") && root.get("attributes").isJsonArray()) {
@@ -196,6 +223,10 @@ public final class AttributeShardsData {
 						continue;
 					}
 					JsonObject o = el.getAsJsonObject();
+					String bazaar = str(o, "bazaarName");
+					if (!bazaar.isBlank() && unconsumable.contains(bazaar.toUpperCase(Locale.ROOT))) {
+						continue;
+					}
 					String internal = str(o, "internalName");
 					String stackId = stackIdFromInternal(internal);
 					if (stackId.isBlank()) {
@@ -210,7 +241,6 @@ public final class AttributeShardsData {
 					if (rarity.isBlank()) {
 						rarity = "COMMON";
 					}
-					String bazaar = str(o, "bazaarName");
 					Def def = new Def(stackId, display, ability, rarity.toUpperCase(Locale.ROOT), internal, bazaar);
 					map.putIfAbsent(stackId, def);
 					list.add(def);

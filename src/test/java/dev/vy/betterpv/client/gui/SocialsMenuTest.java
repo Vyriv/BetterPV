@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -27,7 +28,7 @@ public class SocialsMenuTest {
 	}
 
 	private static SocialsMenu.Layout openAndLayout(SocialsMenu menu) {
-		assertTrue(menu.mouseClicked(LABEL_X + 1, LABEL_Y + 1, 0));
+		assertTrue(menu.mouseClicked(LABEL_X + 1, LABEL_Y + 1, InputConstants.MOUSE_BUTTON_LEFT));
 		menu.layoutPopup(WIDTH, LINE);
 		return menu.layout();
 	}
@@ -40,23 +41,23 @@ public class SocialsMenuTest {
 	public void labelTogglesPopup() {
 		SocialsMenu menu = menu();
 		assertFalse(menu.isOpen());
-		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, 0));
+		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, InputConstants.MOUSE_BUTTON_LEFT));
 		assertTrue(menu.isOpen());
-		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, 0));
+		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, InputConstants.MOUSE_BUTTON_LEFT));
 		assertFalse(menu.isOpen());
 	}
 
 	@Test
 	public void rightClickOnLabelDoesNotToggle() {
 		SocialsMenu menu = menu();
-		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, 1));
+		assertTrue(menu.mouseClicked(LABEL_X + 5, LABEL_Y + 4, InputConstants.MOUSE_BUTTON_RIGHT));
 		assertFalse(menu.isOpen());
 	}
 
 	@Test
 	public void closedMenuLetsOtherClicksThrough() {
 		SocialsMenu menu = menu();
-		assertFalse(menu.mouseClicked(10, 10, 0));
+		assertFalse(menu.mouseClicked(10, 10, InputConstants.MOUSE_BUTTON_LEFT));
 		assertFalse(menu.blocksMouse(LABEL_X + 5, LABEL_Y + 4));
 		assertFalse(menu.mouseScrolled(LABEL_X + 5, LABEL_Y + 4));
 	}
@@ -65,7 +66,7 @@ public class SocialsMenuTest {
 	public void outsideClickClosesWithoutClickThrough() {
 		SocialsMenu menu = menu();
 		openAndLayout(menu);
-		assertTrue(menu.mouseClicked(5, 5, 0));
+		assertTrue(menu.mouseClicked(5, 5, InputConstants.MOUSE_BUTTON_LEFT));
 		assertFalse(menu.isOpen());
 		assertTrue(this.opened.isEmpty());
 	}
@@ -74,7 +75,7 @@ public class SocialsMenuTest {
 	public void clickOnPopupPaddingKeepsItOpen() {
 		SocialsMenu menu = menu();
 		SocialsMenu.Layout layout = openAndLayout(menu);
-		assertTrue(menu.mouseClicked(layout.x() + 3, layout.y() + 1, 0));
+		assertTrue(menu.mouseClicked(layout.x() + 3, layout.y() + 1, InputConstants.MOUSE_BUTTON_LEFT));
 		assertTrue(menu.isOpen());
 		assertTrue(this.opened.isEmpty());
 	}
@@ -92,7 +93,7 @@ public class SocialsMenuTest {
 			SocialsMenu menu = menu();
 			SocialsMenu.Layout layout = openAndLayout(menu);
 			assertEquals(row, menu.rowAt(layout.x() + 20, rowCenterY(layout, row)));
-			assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, row), 0));
+			assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, row), InputConstants.MOUSE_BUTTON_LEFT));
 			assertFalse(menu.isOpen());
 			assertEquals(expected[row], this.opened.get(this.opened.size() - 1));
 		}
@@ -105,7 +106,7 @@ public class SocialsMenuTest {
 		UUID other = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
 		this.viewed = new SocialLinks.Target(other, "Notch", null, "Banana");
 		SocialsMenu.Layout layout = openAndLayout(menu);
-		menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 3), 0);
+		menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 3), InputConstants.MOUSE_BUTTON_LEFT);
 		assertEquals("https://sky.coflnet.com/player/069a79f444e94726a5befca90e38aaf5", this.opened.get(0));
 	}
 
@@ -114,7 +115,7 @@ public class SocialsMenuTest {
 		SocialsMenu menu = menu();
 		this.viewed = new SocialLinks.Target(null, "Technoblade", null, "");
 		SocialsMenu.Layout layout = openAndLayout(menu);
-		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 3), 0));
+		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 3), InputConstants.MOUSE_BUTTON_LEFT));
 		assertTrue(menu.isOpen());
 		assertTrue(this.opened.isEmpty());
 	}
@@ -123,7 +124,7 @@ public class SocialsMenuTest {
 	public void rightClickOnRowDoesNotOpen() {
 		SocialsMenu menu = menu();
 		SocialsMenu.Layout layout = openAndLayout(menu);
-		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), 1));
+		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), InputConstants.MOUSE_BUTTON_RIGHT));
 		assertTrue(menu.isOpen());
 		assertTrue(this.opened.isEmpty());
 	}

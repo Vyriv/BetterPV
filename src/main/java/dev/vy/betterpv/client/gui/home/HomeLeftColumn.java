@@ -160,6 +160,14 @@ final class HomeLeftColumn {
 			&& mouseY >= this.networthHitY && mouseY < this.networthHitY + this.networthHitH;
 	}
 
+	/** Package-visible so networth click tests can seed a hitbox without rendering. */
+	void setNetworthHitForTest(int x, int y, int w, int h) {
+		this.networthHitX = x;
+		this.networthHitY = y;
+		this.networthHitW = w;
+		this.networthHitH = h;
+	}
+
 	boolean hitBank(double mouseX, double mouseY) {
 		return mouseX >= this.bankHitX && mouseX < this.bankHitX + this.bankHitW
 			&& mouseY >= this.bankHitY && mouseY < this.bankHitY + this.bankHitH;

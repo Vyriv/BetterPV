@@ -40,7 +40,7 @@ public final class AbiphoneNpcs {
 		Map.entry("pet_trainer", "PET_TRAINER_NPC"),
 		Map.entry("blacksmith", "BLACKSMITH_NPC"),
 		Map.entry("gatekeeper", "GATEKEEPER_NPC"),
-		Map.entry("kuudra_gatekeeper", "KUUDRA_GATEKEEPER_NPC"),
+		Map.entry("kuudra_gatekeeper", "CRAG_NPC"),
 		Map.entry("clerk_seraphine", "CLERK_SERAPHINE_NPC"),
 		Map.entry("mad_redstone_engineer", "MAD_REDSTONE_ENGINEER_NPC"),
 		Map.entry("pesthunter_phillip", "PESTHUNTER_PHILLIP_NPC"),
@@ -77,7 +77,9 @@ public final class AbiphoneNpcs {
 		Map.entry("trevor_the_trapper", "trevor"),
 		Map.entry("jake_lab", "jake"),
 		Map.entry("feast_baker_scott", "scott"),
-		Map.entry("feast_chef_ted", "ted")
+		Map.entry("feast_chef_ted", "ted"),
+		Map.entry("kuudra_gatekeeper", "crag"),
+		Map.entry("vicent", "vincent")
 	);
 
 	public record Undiscovered(String name, String neuId, List<String> requirement) {
@@ -108,12 +110,19 @@ public final class AbiphoneNpcs {
 			}
 			JsonObject def = entry.getValue().getAsJsonObject();
 			String key = norm(entry.getKey());
-			String icon = CONTACT_ICONS.getOrDefault(key, key.toUpperCase(Locale.ROOT) + "_NPC");
+			String neuItem = def.has("id") && def.get("id").isJsonPrimitive()
+				? def.get("id").getAsString()
+				: "";
+			String icon = CONTACT_ICONS.getOrDefault(key,
+				!neuItem.isBlank() ? neuItem : key.toUpperCase(Locale.ROOT) + "_NPC");
 			boolean found = ids.contains(key) || idNeu.contains(icon)
+				|| (!neuItem.isBlank() && idNeu.contains(neuItem))
 				// Single-word names show up inside longer ids, e.g. trevor_the_trapper or feast_chef_ted.
 				|| (key.indexOf('_') < 0 && tokens.contains(key));
 			for (String call : strings(def, "callNames")) {
-				found |= ids.contains(norm(call));
+				String callKey = norm(call);
+				found |= ids.contains(callKey)
+					|| (callKey.indexOf('_') < 0 && tokens.contains(callKey));
 			}
 			if (!found) {
 				List<String> requirement = new ArrayList<>();
@@ -164,7 +173,10 @@ public final class AbiphoneNpcs {
 		if (text == null) {
 			return "";
 		}
-		return text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+		return text.toLowerCase(Locale.ROOT)
+			.replaceAll("[^a-z0-9]+", "_")
+			.replaceAll("_+", "_")
+			.replaceAll("^_+|_+$", "");
 	}
 
 	private static List<String> strings(JsonObject obj, String key) {
@@ -181,14 +193,22 @@ public final class AbiphoneNpcs {
 	}
 
 	public static String neuId(String contactId) {
-		if (contactId == null || contactId.isBlank()) {
+		String key = norm(contactId);
+		if (key.isEmpty()) {
 			return "";
 		}
-		String key = contactId.toLowerCase(Locale.ROOT);
 		String alias = ALIASES.get(key);
 		if (alias != null) {
 			return alias;
 		}
-		return key.toUpperCase(Locale.ROOT) + "_NPC";
+		String mapped = API_TO_CONTACT.get(key);
+		if (mapped != null) {
+			key = mapped;
+			alias = ALIASES.get(key);
+			if (alias != null) {
+				return alias;
+			}
+		}
+		return CONTACT_ICONS.getOrDefault(key, key.toUpperCase(Locale.ROOT) + "_NPC");
 	}
 }

@@ -88,6 +88,38 @@ public final class ProfileViewerScaleTest {
 	}
 
 	@Test
+	public void sliderMouseCoordinatesRoundTripAtCommonWindowSizes() {
+		int[][] windows = {
+			{1920, 1080, 2},
+			{1920, 1080, 3},
+			{2560, 1440, 2},
+			{1280, 720, 1},
+			{3840, 2160, 4}
+		};
+		for (int[] window : windows) {
+			int fbW = window[0];
+			int fbH = window[1];
+			int guiScale = window[2];
+			int screenWidth = fbW / guiScale;
+			int screenHeight = fbH / guiScale;
+			ProfileViewerScale.Viewport sliderViewport = ProfileViewerScale.viewport(
+				screenWidth, screenHeight, fbW, fbH, guiScale, 100, null
+			);
+			ProfileScaleSlider.Position position = ProfileScaleSlider.position(
+				sliderViewport.virtualWidth(), sliderViewport.virtualHeight()
+			);
+			float screenX = sliderViewport.toScreenX(position.x());
+			float screenY = sliderViewport.toScreenY(position.y());
+			assertEquals(position.x(), sliderViewport.toVirtualX(screenX), EPSILON);
+			assertEquals(position.y(), sliderViewport.toVirtualY(screenY), EPSILON);
+			assertTrue(screenX >= 0.0F);
+			assertTrue(screenY >= 0.0F);
+			assertTrue(sliderViewport.toScreenX(position.x() + ProfileScaleSlider.WIDTH) <= screenWidth + EPSILON);
+			assertTrue(sliderViewport.toScreenY(position.y() + ProfileScaleSlider.HEIGHT) <= screenHeight + EPSILON);
+		}
+	}
+
+	@Test
 	public void sliderPositionStaysInsideTheViewport() {
 		int[][] windows = {{80, 30}, {400, 225}, {960, 540}, {1920, 1080}};
 		for (int[] window : windows) {

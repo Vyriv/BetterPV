@@ -1,6 +1,7 @@
 package dev.vy.betterpv.client.gui.home;
 
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.vy.betterpv.client.data.PlayerStatsSnapshot;
 import dev.vy.betterpv.client.data.PlayerStatus;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
@@ -300,15 +301,30 @@ public final class HomePage {
 		if (!this.leftColumn.hitNetworth(mouseX, mouseY)) {
 			return false;
 		}
-		if (button == 0) {
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 			this.networthIncludeCosmetics = !this.networthIncludeCosmetics;
 			return true;
 		}
-		if (button == 1) {
+		if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
 			this.networthUnsoulboundOnly = !this.networthUnsoulboundOnly;
 			return true;
 		}
 		return false;
+	}
+
+	/** Package-visible for SDL mouse-button regression tests. */
+	boolean networthIncludesCosmetics() {
+		return this.networthIncludeCosmetics;
+	}
+
+	/** Package-visible for SDL mouse-button regression tests. */
+	boolean networthUnsoulboundOnly() {
+		return this.networthUnsoulboundOnly;
+	}
+
+	/** Package-visible so tests can seed the networth hitbox without rendering. */
+	void setNetworthHitForTest(int x, int y, int w, int h) {
+		this.leftColumn.setNetworthHitForTest(x, y, w, h);
 	}
 
 	private NetworthMode networthMode() {

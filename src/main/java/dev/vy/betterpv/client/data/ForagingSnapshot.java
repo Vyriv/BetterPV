@@ -202,7 +202,8 @@ public final class ForagingSnapshot {
 	private final Map<String, Long> huntStats;
 	private final boolean toolkitUnlocked;
 	private final List<ToolkitSlot> toolkitSlots;
-	private final List<AttributeShardRow> attributeShards;
+	/** Raw Hypixel {@code attributes.stacks} counts; rows are rebuilt when the NEU catalog loads. */
+	private final Map<String, Integer> attributeStacks;
 	private final DungeonSnapshot.EssenceShop forestShop;
 	private final SafariInfo safari;
 	private final long uniqueShards;
@@ -226,7 +227,7 @@ public final class ForagingSnapshot {
 		String selectedAbility, boolean refundAbilityFree,
 		long fusedShards, List<OwnedShard> ownedShards, Map<String, Long> huntStats,
 		boolean toolkitUnlocked, List<ToolkitSlot> toolkitSlots,
-		List<AttributeShardRow> attributeShards,
+		Map<String, Integer> attributeStacks,
 		DungeonSnapshot.EssenceShop forestShop,
 		SafariInfo safari,
 		long uniqueShards,
@@ -276,7 +277,7 @@ public final class ForagingSnapshot {
 		this.huntStats = Map.copyOf(huntStats == null ? Map.of() : huntStats);
 		this.toolkitUnlocked = toolkitUnlocked;
 		this.toolkitSlots = List.copyOf(toolkitSlots == null ? List.of() : toolkitSlots);
-		this.attributeShards = List.copyOf(attributeShards == null ? List.of() : attributeShards);
+		this.attributeStacks = Map.copyOf(attributeStacks == null ? Map.of() : attributeStacks);
 		this.forestShop = forestShop == null
 			? DungeonSnapshot.EssenceShop.empty("forest", "Forest")
 			: forestShop;
@@ -298,7 +299,7 @@ public final class ForagingSnapshot {
 			false, "", List.of(), -1,
 			0, 0, 0L, "", 0, 0L, 0L, 0L, List.of(), 0L,
 			List.of(), Map.of(), "", false,
-			0L, List.of(), Map.of(), false, List.of(), List.of(),
+			0L, List.of(), Map.of(), false, List.of(), Map.of(),
 			DungeonSnapshot.EssenceShop.empty("forest", "Forest"),
 			SafariInfo.empty(),
 			0L,
@@ -332,7 +333,7 @@ public final class ForagingSnapshot {
 		JsonObject attributesRoot = Leveling.obj(member.get("attributes"));
 		JsonObject stacks = Leveling.obj(attributesRoot == null ? null : attributesRoot.get("stacks"));
 		List<AttrStack> attributes = parseAttributes(stacks);
-		List<AttributeShardRow> attributeShards = parseAttributeShards(stacks);
+		Map<String, Integer> attributeStacks = copyAttributeStacks(stacks);
 
 		JsonObject foragingObj = Leveling.obj(member.get("foraging"));
 		JsonObject core = Leveling.obj(member.get("foraging_core"));
@@ -432,7 +433,7 @@ public final class ForagingSnapshot {
 			hotfXp, forestTokens, resetMs,
 			dailyEffect, dailyChanged, dailyTrees, dailyTreesDay, dailyGifts, dailyLogs, dailyLogsDay,
 			nodes, centers, ability, refundFree,
-			fused, owned, hunts, toolkitUnlocked, toolkitSlots, attributeShards,
+			fused, owned, hunts, toolkitUnlocked, toolkitSlots, attributeStacks,
 			EssenceShopData.forest(member),
 			safari,
 			longOf(stats, "unique_shards"),
@@ -648,11 +649,28 @@ public final class ForagingSnapshot {
 		return out;
 	}
 
-	private static List<AttributeShardRow> parseAttributeShards(JsonObject stacks) {
+	private static Map<String, Integer> copyAttributeStacks(JsonObject stacks) {
+		if (stacks == null || stacks.entrySet().isEmpty()) {
+			return Map.of();
+		}
+		Map<String, Integer> out = new LinkedHashMap<>();
+		for (Map.Entry<String, JsonElement> e : stacks.entrySet()) {
+			if (e.getKey() == null || e.getKey().isBlank()) {
+				continue;
+			}
+			int n = (int) longOf(stacks, e.getKey());
+			if (n > 0) {
+				out.put(e.getKey().toLowerCase(Locale.ROOT), n);
+			}
+		}
+		return out;
+	}
+
+	private static List<AttributeShardRow> buildAttributeShards(Map<String, Integer> stacks) {
 		AttributeShardsData.ensureLoaded();
 		List<AttributeShardRow> out = new ArrayList<>();
 		for (AttributeShardsData.Def def : AttributeShardsData.all()) {
-			int owned = stacks == null ? 0 : (int) longOf(stacks, def.stackId());
+			int owned = stacks == null ? 0 : stacks.getOrDefault(def.stackId().toLowerCase(Locale.ROOT), 0);
 			int level = AttributeShardsData.levelFromShards(def.rarity(), owned);
 			int maxLevel = AttributeShardsData.maxLevel(def.rarity());
 			int forMax = AttributeShardsData.shardsForMax(def.rarity());
@@ -1258,7 +1276,15 @@ public final class ForagingSnapshot {
 	public Map<String, Long> huntStats() { return huntStats; }
 	public boolean toolkitUnlocked() { return toolkitUnlocked; }
 	public List<ToolkitSlot> toolkitSlots() { return toolkitSlots; }
-	public List<AttributeShardRow> attributeShards() { return attributeShards; }
+	public List<AttributeShardRow> attributeShards() {
+		return buildAttributeShards(attributeStacks);
+	}
+
+	/** True when the NEU attribute catalog has not loaded yet. */
+	public boolean attributeCatalogUnavailable() {
+		AttributeShardsData.ensureLoaded();
+		return AttributeShardsData.all().isEmpty();
+	}
 	public DungeonSnapshot.EssenceShop forestShop() { return forestShop; }
 	public SafariInfo safari() { return safari; }
 	public long uniqueShards() { return uniqueShards; }

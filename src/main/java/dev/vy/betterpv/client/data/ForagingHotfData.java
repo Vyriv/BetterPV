@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -30,15 +31,23 @@ public final class ForagingHotfData {
 	}
 
 	public static void ensureLoaded() {
-		if (loaded) {
+		if (loaded && !perks.isEmpty()) {
+			return;
+		}
+		if (loaded && NeuRepoCache.isFullLoadDone()) {
 			return;
 		}
 		synchronized (ForagingHotfData.class) {
-			if (loaded) {
+			if (loaded && !perks.isEmpty()) {
+				return;
+			}
+			if (loaded && NeuRepoCache.isFullLoadDone()) {
 				return;
 			}
 			loadFromDisk();
-			loaded = true;
+			if (!perks.isEmpty() || NeuRepoCache.isFullLoadDone()) {
+				loaded = true;
+			}
 		}
 	}
 
@@ -89,10 +98,9 @@ public final class ForagingHotfData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(System.getProperty("user.home"),
-			".betterpv", "neu-repo", "repo", "constants", "hotflayout.json");
-		if (!Files.isRegularFile(path)) {
-			BetterPV.LOGGER.debug("HOTF layout missing at {}", path);
+		Path path = NeuRepoCache.constantsFile("hotflayout.json");
+		if (path == null || !Files.isRegularFile(path)) {
+			BetterPV.LOGGER.debug("HOTF layout missing");
 			perks = List.of();
 			byId = Map.of();
 			maxX = 0;

@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.vy.betterpv.client.gui.mining.MiningUi;
 import java.util.EnumMap;
 import java.util.Map;
@@ -134,7 +135,7 @@ final class SocialsMenu {
 	/** Consumes every click while open, so outside clicks only close the popup. */
 	boolean mouseClicked(double mx, double my, int button) {
 		if (labelContains(mx, my)) {
-			if (button == 0) {
+			if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 				this.open = !this.open;
 			}
 			return true;
@@ -144,7 +145,7 @@ final class SocialsMenu {
 		}
 		int row = rowAt(mx, my);
 		if (row >= 0) {
-			if (button != 0) {
+			if (button != InputConstants.MOUSE_BUTTON_LEFT) {
 				return true;
 			}
 			String url = SocialLinks.url(SITES[row], this.target.get());

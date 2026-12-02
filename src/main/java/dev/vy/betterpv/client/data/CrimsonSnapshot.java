@@ -321,36 +321,35 @@ public final class CrimsonSnapshot {
 				int calls = row == null ? 0 : (int) num(row.get("incoming_calls_count"));
 				boolean dnd = row != null && bool(row.get("dnd_enabled"));
 				boolean isActive = activeSet.contains(id.toLowerCase(Locale.ROOT));
-				String npcKey = AbiphoneNpcs.neuId(id);
-				AbiphoneContact prev = byNpc.get(npcKey);
-				if (prev == null) {
-					String neuName = AbiphoneNpcs.displayName(id);
-					byNpc.put(npcKey, new AbiphoneContact(
-						id,
-						neuName != null ? neuName : prettyContact(id),
-						talked,
-						done,
-						isActive,
-						Math.max(0, calls),
-						dnd
-					));
-				} else {
-					byNpc.put(npcKey, new AbiphoneContact(
-						prev.id(),
-						prev.name(),
-						prev.talkedTo() || talked,
-						prev.completedQuest() || done,
-						prev.active() || isActive,
-						Math.max(prev.incomingCalls(), Math.max(0, calls)),
-						prev.dnd() || dnd
-					));
-				}
+				mergeAbiphoneContact(byNpc, id, talked, done, isActive, Math.max(0, calls), dnd);
 			}
-			contacts.addAll(byNpc.values());
-			contacts.sort(Comparator
-				.comparing((AbiphoneContact c) -> !c.active())
-				.thenComparing(AbiphoneContact::name, String.CASE_INSENSITIVE_ORDER));
 		}
+		// Hypixel often omits free Crimson contacts (Aranya, Igrupan, Sirih, Suus, ...) from
+		// contact_data even though they are present in active_contacts.
+		for (String id : active) {
+			if (id == null || id.isBlank()) {
+				continue;
+			}
+			String npcKey = AbiphoneNpcs.neuId(id);
+			AbiphoneContact prev = byNpc.get(npcKey);
+			if (prev == null) {
+				mergeAbiphoneContact(byNpc, id, false, false, true, 0, false);
+			} else if (!prev.active()) {
+				byNpc.put(npcKey, new AbiphoneContact(
+					prev.id(),
+					prev.name(),
+					prev.talkedTo(),
+					prev.completedQuest(),
+					true,
+					prev.incomingCalls(),
+					prev.dnd()
+				));
+			}
+		}
+		contacts.addAll(byNpc.values());
+		contacts.sort(Comparator
+			.comparing((AbiphoneContact c) -> !c.active())
+			.thenComparing(AbiphoneContact::name, String.CASE_INSENSITIVE_ORDER));
 		String ringtone = abiphone == null ? "" : str(abiphone.get("selected_ringtone"));
 		int trio = abiphone == null ? 0 : (int) num(abiphone.get("trio_contact_addons"));
 		JsonObject chip = abiphone == null ? null : Leveling.obj(abiphone.get("operator_chip"));
@@ -671,6 +670,41 @@ public final class CrimsonSnapshot {
 			raw = raw.substring(0, raw.length() - 2);
 		}
 		return prettyContact(raw);
+	}
+
+	private static void mergeAbiphoneContact(
+		Map<String, AbiphoneContact> byNpc,
+		String id,
+		boolean talked,
+		boolean done,
+		boolean isActive,
+		int calls,
+		boolean dnd
+	) {
+		String npcKey = AbiphoneNpcs.neuId(id);
+		AbiphoneContact prev = byNpc.get(npcKey);
+		if (prev == null) {
+			String neuName = AbiphoneNpcs.displayName(id);
+			byNpc.put(npcKey, new AbiphoneContact(
+				id,
+				neuName != null ? neuName : prettyContact(id),
+				talked,
+				done,
+				isActive,
+				Math.max(0, calls),
+				dnd
+			));
+			return;
+		}
+		byNpc.put(npcKey, new AbiphoneContact(
+			prev.id(),
+			prev.name(),
+			prev.talkedTo() || talked,
+			prev.completedQuest() || done,
+			prev.active() || isActive,
+			Math.max(prev.incomingCalls(), Math.max(0, calls)),
+			prev.dnd() || dnd
+		));
 	}
 
 	private static String prettyContact(String id) {

@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -75,7 +76,7 @@ public class SearchHistoryMenuTest {
 		assertFalse(menu.isVisible());
 		assertNull(menu.layout());
 		assertFalse(menu.blocksMouse(BOX_X + 5, BOX_Y + BOX_H + 5));
-		assertFalse(menu.mouseClicked(BOX_X + 5, BOX_Y + BOX_H + 5, 0));
+		assertFalse(menu.mouseClicked(BOX_X + 5, BOX_Y + BOX_H + 5, InputConstants.MOUSE_BUTTON_LEFT));
 		assertFalse(menu.keyPressed(256));
 	}
 
@@ -116,7 +117,7 @@ public class SearchHistoryMenuTest {
 	public void clickingARowOpensThatPlayerAndCloses() {
 		SearchHistoryMenu menu = menu();
 		SearchHistoryMenu.Layout layout = focusAndLayout(menu, "");
-		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 1), 0));
+		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 1), InputConstants.MOUSE_BUTTON_LEFT));
 		assertEquals(List.of("jeb_"), this.opened);
 		assertFalse(menu.isOpen());
 	}
@@ -125,7 +126,7 @@ public class SearchHistoryMenuTest {
 	public void clickingAFilteredRowOpensTheFilteredPlayer() {
 		SearchHistoryMenu menu = menu();
 		SearchHistoryMenu.Layout layout = focusAndLayout(menu, "dinner");
-		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), 0));
+		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), InputConstants.MOUSE_BUTTON_LEFT));
 		assertEquals(List.of("Dinnerbone"), this.opened);
 	}
 
@@ -133,7 +134,7 @@ public class SearchHistoryMenuTest {
 	public void rightClickOnRowIsConsumedButOpensNothing() {
 		SearchHistoryMenu menu = menu();
 		SearchHistoryMenu.Layout layout = focusAndLayout(menu, "");
-		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), 1));
+		assertTrue(menu.mouseClicked(layout.x() + 20, rowCenterY(layout, 0), InputConstants.MOUSE_BUTTON_RIGHT));
 		assertTrue(this.opened.isEmpty());
 		assertTrue(menu.isVisible());
 	}
@@ -142,7 +143,7 @@ public class SearchHistoryMenuTest {
 	public void outsideClickClosesAndPassesThrough() {
 		SearchHistoryMenu menu = menu();
 		focusAndLayout(menu, "");
-		assertFalse(menu.mouseClicked(10, 10, 0));
+		assertFalse(menu.mouseClicked(10, 10, InputConstants.MOUSE_BUTTON_LEFT));
 		assertFalse(menu.isOpen());
 		assertTrue(this.opened.isEmpty());
 	}
@@ -151,7 +152,7 @@ public class SearchHistoryMenuTest {
 	public void clickInSearchBoxKeepsItOpenForTyping() {
 		SearchHistoryMenu menu = menu();
 		focusAndLayout(menu, "");
-		assertFalse(menu.mouseClicked(BOX_X + 10, BOX_Y + 4, 0));
+		assertFalse(menu.mouseClicked(BOX_X + 10, BOX_Y + 4, InputConstants.MOUSE_BUTTON_LEFT));
 		assertTrue(menu.isVisible());
 		assertTrue(menu.anchorContains(BOX_X + 10, BOX_Y + 4));
 	}
@@ -164,7 +165,7 @@ public class SearchHistoryMenuTest {
 		double inY = layout.y() + 1;
 		assertTrue(menu.blocksMouse(inX, inY));
 		assertTrue(menu.mouseScrolled(inX, inY));
-		assertTrue(menu.mouseClicked(inX, inY, 0));
+		assertTrue(menu.mouseClicked(inX, inY, InputConstants.MOUSE_BUTTON_LEFT));
 		assertTrue(this.opened.isEmpty());
 		assertFalse(menu.blocksMouse(10, 10));
 		assertFalse(menu.mouseScrolled(10, 10));

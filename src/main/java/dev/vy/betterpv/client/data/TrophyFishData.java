@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -110,9 +111,9 @@ public final class TrophyFishData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo", "repo", "constants", "trophyfish.json");
+		Path path = NeuRepoCache.constantsFile("trophyfish.json");
 		Map<String, Def> map = new LinkedHashMap<>();
-		if (Files.isRegularFile(path)) {
+		if (path != null && Files.isRegularFile(path)) {
 			try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
 				JsonElement root = JsonParser.parseReader(reader);
 				if (root != null && root.isJsonObject()) {

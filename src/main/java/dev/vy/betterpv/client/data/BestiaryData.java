@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -70,15 +71,23 @@ public final class BestiaryData {
 	}
 
 	public static void ensureLoaded() {
-		if (loaded) {
+		if (loaded && !categories.isEmpty()) {
+			return;
+		}
+		if (loaded && NeuRepoCache.isFullLoadDone()) {
 			return;
 		}
 		synchronized (BestiaryData.class) {
-			if (loaded) {
+			if (loaded && !categories.isEmpty()) {
+				return;
+			}
+			if (loaded && NeuRepoCache.isFullLoadDone()) {
 				return;
 			}
 			loadFromDisk();
-			loaded = true;
+			if (!categories.isEmpty() || NeuRepoCache.isFullLoadDone()) {
+				loaded = true;
+			}
 		}
 	}
 
@@ -134,16 +143,9 @@ public final class BestiaryData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(
-			System.getProperty("user.home"),
-			".betterpv",
-			"neu-repo",
-			"repo",
-			"constants",
-			"bestiary.json"
-		);
-		if (!Files.isRegularFile(path)) {
-			BetterPV.LOGGER.warn("Missing NEU bestiary.json at {}", path);
+		Path path = NeuRepoCache.constantsFile("bestiary.json");
+		if (path == null || !Files.isRegularFile(path)) {
+			BetterPV.LOGGER.warn("Missing NEU bestiary.json");
 			categories = List.of();
 			brackets = Map.of();
 			bracketSets = Map.of();

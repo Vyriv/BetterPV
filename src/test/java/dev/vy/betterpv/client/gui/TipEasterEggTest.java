@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -64,14 +65,14 @@ public class TipEasterEggTest {
 		TipEasterEgg egg = egg(crashes);
 		assertEquals(DEFAULT, egg.text(DEFAULT));
 		for (int click = 1; click <= 19; click++) {
-			assertTrue(egg.mouseClicked(20, 304, 0));
+			assertTrue(egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT));
 			assertEquals(TipEasterEgg.MESSAGES.get(click - 1), egg.text(DEFAULT));
 			assertTrue("no crash on click " + click, crashes.isEmpty());
 		}
-		assertTrue(egg.mouseClicked(20, 304, 0));
+		assertTrue(egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT));
 		assertEquals(1, crashes.size());
 		assertEquals("no 20th message", TipEasterEgg.MESSAGES.get(18), egg.text(DEFAULT));
-		assertTrue("later clicks are swallowed", egg.mouseClicked(20, 304, 0));
+		assertTrue("later clicks are swallowed", egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT));
 		assertEquals("never crashes twice", 1, crashes.size());
 	}
 
@@ -80,17 +81,17 @@ public class TipEasterEggTest {
 		List<CrashReport> crashes = new ArrayList<>();
 		TipEasterEgg egg = egg(crashes);
 		for (int i = 0; i < 50; i++) {
-			assertFalse("right click", egg.mouseClicked(20, 304, 1));
-			assertFalse("middle click", egg.mouseClicked(20, 304, 2));
-			assertFalse("left of the text", egg.mouseClicked(13, 304, 0));
-			assertFalse("right of the text", egg.mouseClicked(214, 304, 0));
-			assertFalse("above", egg.mouseClicked(20, 299, 0));
-			assertFalse("below", egg.mouseClicked(20, 309, 0));
+			assertFalse("right click", egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_RIGHT));
+			assertFalse("middle click", egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_MIDDLE));
+			assertFalse("left of the text", egg.mouseClicked(13, 304, InputConstants.MOUSE_BUTTON_LEFT));
+			assertFalse("right of the text", egg.mouseClicked(214, 304, InputConstants.MOUSE_BUTTON_LEFT));
+			assertFalse("above", egg.mouseClicked(20, 299, InputConstants.MOUSE_BUTTON_LEFT));
+			assertFalse("below", egg.mouseClicked(20, 309, InputConstants.MOUSE_BUTTON_LEFT));
 		}
 		assertEquals(0, egg.clicks());
 		assertTrue(crashes.isEmpty());
 		assertFalse("nothing counts before the tip is drawn",
-			new TipEasterEgg(crashes::add).mouseClicked(20, 304, 0));
+			new TipEasterEgg(crashes::add).mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT));
 	}
 
 	@Test
@@ -98,14 +99,14 @@ public class TipEasterEggTest {
 		List<CrashReport> crashes = new ArrayList<>();
 		TipEasterEgg egg = egg(crashes);
 		for (int i = 0; i < 19; i++) {
-			egg.mouseClicked(20, 304, 0);
+			egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT);
 		}
 		egg.reset();
 		assertEquals(0, egg.clicks());
 		assertEquals(DEFAULT, egg.text(DEFAULT));
 		assertNull("hitbox waits for the next frame", egg.layout());
 		egg.setLayout(new TipEasterEgg.Layout(14, 300, 200, 9, 1F, DEFAULT));
-		egg.mouseClicked(20, 304, 0);
+		egg.mouseClicked(20, 304, InputConstants.MOUSE_BUTTON_LEFT);
 		assertTrue("starts over instead of crashing", crashes.isEmpty());
 		assertEquals(TipEasterEgg.MESSAGES.get(0), egg.text(DEFAULT));
 	}

@@ -17,13 +17,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -109,8 +106,55 @@ public final class NeuRepoCache {
 		return !ITEMS.isEmpty();
 	}
 
+	/** True after the initial zip load attempt finishes (success or failure). */
+	public static boolean isFullLoadDone() {
+		return fullLoadDone;
+	}
+
 	public static int size() {
 		return ITEMS.size();
+	}
+
+	/**
+	 * Resolve a NEU constants file under {@code ~/.betterpv/neu-repo}.
+	 * Prefers the live {@code repo/constants} tree, then interrupted-swap leftovers
+	 * ({@code repo.next}, {@code repo.prev}, {@code extract/*}) so HOTM/HOTF/shards
+	 * keep working while a Windows directory rename is stuck.
+	 */
+	public static Path constantsFile(String fileName) {
+		if (fileName == null || fileName.isBlank()) {
+			return null;
+		}
+		Path base = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo");
+		Path live = base.resolve("repo").resolve("constants").resolve(fileName);
+		if (Files.isRegularFile(live)) {
+			return live;
+		}
+		start();
+		if (Files.isRegularFile(live)) {
+			return live;
+		}
+		for (Path candidate : List.of(
+			base.resolve("repo.next").resolve("constants").resolve(fileName),
+			base.resolve("repo.prev").resolve("constants").resolve(fileName)
+		)) {
+			if (Files.isRegularFile(candidate)) {
+				return candidate;
+			}
+		}
+		Path extractRoot = base.resolve("extract");
+		if (Files.isDirectory(extractRoot)) {
+			try (var stream = Files.list(extractRoot)) {
+				for (Path child : stream.filter(Files::isDirectory).toList()) {
+					Path nested = child.resolve("constants").resolve(fileName);
+					if (Files.isRegularFile(nested)) {
+						return nested;
+					}
+				}
+			} catch (IOException ignored) {
+			}
+		}
+		return null;
 	}
 
 	/** Sack name → item ids (from NEU {@code constants/sacks.json}). */
@@ -330,13 +374,7 @@ public final class NeuRepoCache {
 	}
 
 	private static Path constantsPath(String fileName) {
-		Path path = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo", "repo", "constants", fileName);
-		if (Files.isRegularFile(path)) {
-			return path;
-		}
-		start();
-		path = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo", "repo", "constants", fileName);
-		return Files.isRegularFile(path) ? path : null;
+		return constantsFile(fileName);
 	}
 
 	public static Collection<JsonObject> items() {
@@ -468,50 +506,70 @@ public final class NeuRepoCache {
 		}
 	}
 
-	private static void loadFullRepo() throws IOException, InterruptedException {
+	private static void loadFullRepo() throws Exception {
 		Path base = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo");
 		Files.createDirectories(base);
-		Path repoRoot = base.resolve("repo");
-		boolean diskOk = Files.isDirectory(repoRoot) && Files.isDirectory(repoRoot.resolve("items"));
-		if (!diskOk) {
-			BetterPV.LOGGER.info("Downloading NotEnoughUpdates-REPO…");
-			downloadAndExtract(base, repoRoot);
-			writeUpdatedAt(base);
-		}
+		Path repoRoot = NeuRepoStore.liveRoot(base);
+		NeuRepoStore.withExclusiveLock(base, () -> {
+			boolean diskOk = NeuRepoStore.isValidRepoContent(repoRoot);
+			if (!diskOk) {
+				boolean recovered = NeuRepoStore.recover(base);
+				if (recovered) {
+					BetterPV.LOGGER.info("Recovered NotEnoughUpdates-REPO from interrupted refresh");
+				} else {
+					try {
+						recovered = recoverFromExtract(base);
+						if (recovered) {
+							BetterPV.LOGGER.info("Recovered NotEnoughUpdates-REPO from incomplete extract");
+						}
+					} catch (IOException recoverFailed) {
+						BetterPV.LOGGER.warn("Failed recovering NEU-REPO extract leftover", recoverFailed);
+					}
+				}
+				if (!recovered) {
+					BetterPV.LOGGER.info("Downloading NotEnoughUpdates-REPO…");
+					downloadAndExtract(base);
+				}
+				writeUpdatedAt(base);
+			}
+		});
 		if (!Files.isDirectory(repoRoot.resolve("items"))) {
 			return;
 		}
 		int before = ITEMS.size();
 		int indexed = indexRepoItems(repoRoot);
 		BetterPV.LOGGER.info("NEU-REPO ready ({} items, +{})", indexed, Math.max(0, indexed - before));
-		dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory.clearCache();
+		reloadDependentCaches();
 		if (needsRefresh(base)) {
-			refreshInBackground(base, repoRoot);
+			refreshInBackground(base);
 		}
 	}
 
 	private static void refreshIfStaleSafely() {
 		try {
 			Path base = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo");
-			Path repoRoot = base.resolve("repo");
+			Path repoRoot = NeuRepoStore.liveRoot(base);
 			if (!Files.isDirectory(repoRoot.resolve("items")) || !needsRefresh(base)) {
 				return;
 			}
-			refreshInBackground(base, repoRoot);
+			refreshInBackground(base);
 		} catch (Exception exception) {
 			BetterPV.LOGGER.warn("Failed to check NEU-REPO for updates", exception);
 		}
 	}
 
-	private static void refreshInBackground(Path base, Path repoRoot) {
+	private static void refreshInBackground(Path base) {
 		if (!REFRESH_IN_FLIGHT.compareAndSet(false, true)) {
 			return;
 		}
 		EXECUTOR.execute(() -> {
 			try {
 				BetterPV.LOGGER.info("Updating NotEnoughUpdates-REPO…");
-				downloadAndExtract(base, repoRoot);
-				writeUpdatedAt(base);
+				NeuRepoStore.withExclusiveLock(base, () -> {
+					downloadAndExtract(base);
+					writeUpdatedAt(base);
+				});
+				Path repoRoot = NeuRepoStore.liveRoot(base);
 				int indexed = indexRepoItems(repoRoot);
 				reloadDependentCaches();
 				BetterPV.LOGGER.info("NEU-REPO updated ({} items)", indexed);
@@ -524,7 +582,7 @@ public final class NeuRepoCache {
 	}
 
 	private static boolean needsRefresh(Path base) {
-		Path repoRoot = base.resolve("repo");
+		Path repoRoot = NeuRepoStore.liveRoot(base);
 		if (!Files.isDirectory(repoRoot.resolve("items"))) {
 			return false;
 		}
@@ -588,7 +646,7 @@ public final class NeuRepoCache {
 		dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory.clearCache();
 	}
 
-	private static void downloadAndExtract(Path base, Path repoRoot) throws IOException, InterruptedException {
+	private static void downloadAndExtract(Path base) throws IOException, InterruptedException {
 		URI[] mirrors = {
 			URI.create("https://codeload.github.com/" + REPO_USER + "/" + REPO_NAME + "/zip/refs/heads/" + REPO_BRANCH),
 			URI.create("https://github.com/" + REPO_USER + "/" + REPO_NAME + "/archive/refs/heads/" + REPO_BRANCH + ".zip")
@@ -604,14 +662,17 @@ public final class NeuRepoCache {
 					continue;
 				}
 				Path extractRoot = base.resolve("extract");
-				deleteRecursive(extractRoot);
+				NeuRepoStore.deleteRecursive(extractRoot);
 				Files.createDirectories(extractRoot);
 				unzip(zipPath, extractRoot);
 				Path nested = findRepoContentRoot(extractRoot);
-				deleteRecursive(repoRoot);
-				Files.createDirectories(repoRoot.getParent());
-				Files.move(nested, repoRoot, StandardCopyOption.REPLACE_EXISTING);
-				deleteRecursive(extractRoot);
+				if (!NeuRepoStore.isValidRepoContent(nested)) {
+					last = new IOException("Extracted NEU-REPO missing items/constants from " + zipUri);
+					continue;
+				}
+				// Rename-aside publish: never copy into a live tree readers may be using.
+				NeuRepoStore.promote(nested, base);
+				NeuRepoStore.deleteRecursive(extractRoot);
 				Files.deleteIfExists(zipPath);
 				return;
 			} catch (IOException exception) {
@@ -623,10 +684,38 @@ public final class NeuRepoCache {
 		}
 	}
 
-	private static Path findRepoContentRoot(Path extractRoot) throws IOException {
-		try (var stream = Files.list(extractRoot)) {
-			return stream.filter(Files::isDirectory).findFirst().orElse(extractRoot);
+	/** Promote a leftover extract/ tree when a previous refresh left nested content there. */
+	private static boolean recoverFromExtract(Path base) throws IOException {
+		Path extractRoot = base.resolve("extract");
+		if (!Files.isDirectory(extractRoot)) {
+			return false;
 		}
+		Path nested = findRepoContentRoot(extractRoot);
+		if (!NeuRepoStore.isValidRepoContent(nested)) {
+			return false;
+		}
+		NeuRepoStore.promote(nested, base);
+		NeuRepoStore.deleteRecursive(extractRoot);
+		Files.deleteIfExists(base.resolve("repo.zip"));
+		return NeuRepoStore.isValidRepoContent(NeuRepoStore.liveRoot(base));
+	}
+
+	private static Path findRepoContentRoot(Path extractRoot) throws IOException {
+		if (NeuRepoStore.isValidRepoContent(extractRoot)) {
+			return extractRoot;
+		}
+		Path fallback = null;
+		try (var stream = Files.list(extractRoot)) {
+			for (Path child : stream.filter(Files::isDirectory).toList()) {
+				if (NeuRepoStore.isValidRepoContent(child)) {
+					return child;
+				}
+				if (fallback == null) {
+					fallback = child;
+				}
+			}
+		}
+		return fallback != null ? fallback : extractRoot;
 	}
 
 	private static void unzip(Path zipPath, Path targetDir) throws IOException {
@@ -647,22 +736,4 @@ public final class NeuRepoCache {
 		}
 	}
 
-	private static void deleteRecursive(Path root) throws IOException {
-		if (root == null || !Files.exists(root)) {
-			return;
-		}
-		Files.walkFileTree(root, new SimpleFileVisitor<>() {
-			@Override
-			public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-				Files.deleteIfExists(file);
-				return FileVisitResult.CONTINUE;
-			}
-
-			@Override
-			public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-				Files.deleteIfExists(dir);
-				return FileVisitResult.CONTINUE;
-			}
-		});
-	}
 }

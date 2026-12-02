@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,15 +25,23 @@ public final class HoppityRabbitsData {
 	}
 
 	public static void ensureLoaded() {
-		if (loaded) {
+		if (loaded && !rarityById.isEmpty()) {
+			return;
+		}
+		if (loaded && NeuRepoCache.isFullLoadDone()) {
 			return;
 		}
 		synchronized (HoppityRabbitsData.class) {
-			if (loaded) {
+			if (loaded && !rarityById.isEmpty()) {
+				return;
+			}
+			if (loaded && NeuRepoCache.isFullLoadDone()) {
 				return;
 			}
 			loadFromDisk();
-			loaded = true;
+			if (!rarityById.isEmpty() || NeuRepoCache.isFullLoadDone()) {
+				loaded = true;
+			}
 		}
 	}
 
@@ -56,10 +65,9 @@ public final class HoppityRabbitsData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(System.getProperty("user.home"),
-			".betterpv", "neu-repo", "repo", "constants", "hoppity.json");
-		if (!Files.isRegularFile(path)) {
-			BetterPV.LOGGER.warn("hoppity.json missing at {}", path);
+		Path path = NeuRepoCache.constantsFile("hoppity.json");
+		if (path == null || !Files.isRegularFile(path)) {
+			BetterPV.LOGGER.warn("hoppity.json missing");
 			rarityById = Map.of();
 			return;
 		}

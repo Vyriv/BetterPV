@@ -180,13 +180,18 @@ public final class HotmPage {
 		MiningUi.wrapText(g, font, snapshot.selectedAbilityName(), rx, ry, rw, PvDraw.COLOR_ACCENT);
 		ry += font.lineHeight + 4;
 
-		int unlockedCount = unlockedNodes(snapshot).size();
+		boolean layoutReady = !MiningHotmData.perks().isEmpty();
+		int unlockedCount = layoutReady ? unlockedNodes(snapshot).size() : -1;
 		PvDraw.text(g, font, "Unlocked", rx, ry, PvDraw.COLOR_MUTED);
 		ry += font.lineHeight + 2;
-		PvDraw.text(g, font, String.valueOf(unlockedCount), rx, ry, PvDraw.COLOR_ACCENT);
+		String unlockedText = unlockedCount < 0 ? "-" : String.valueOf(unlockedCount);
+		PvDraw.text(g, font, unlockedText, rx, ry, unlockedCount < 0 ? PvDraw.COLOR_MUTED : PvDraw.COLOR_ACCENT);
 		zones.add(HoverZone.of(rx, ry - font.lineHeight - 2, rw, font.lineHeight + MiningUi.STAT_ROW,
 			List.of(
-				PvTooltip.Line.of("Unlocked perks: " + unlockedCount, PvDraw.COLOR_TEXT)
+				PvTooltip.Line.of(
+					unlockedCount < 0 ? "HOTM layout unavailable" : "Unlocked perks: " + unlockedCount,
+					PvDraw.COLOR_TEXT
+				)
 			)));
 	}
 

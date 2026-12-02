@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.CrashReport;
@@ -34,7 +35,6 @@ final class TipEasterEgg {
 	private static final int YELLOW = 0xFFFFFF55;
 	private static final int ORANGE = 0xFFFFAA00;
 	private static final int RED = 0xFFFF5555;
-	private static final int LEFT_BUTTON = 0;
 
 	/** Where the tip is drawn, in slider-viewport units; {@code text} may be trimmed to fit. */
 	record Layout(int x, int y, int w, int h, float scale, String text) {
@@ -92,7 +92,7 @@ final class TipEasterEgg {
 
 	/** True when the click landed on the tip text and was used. */
 	boolean mouseClicked(double mx, double my, int button) {
-		if (button != LEFT_BUTTON || layout == null || !layout.contains(mx, my)) {
+		if (button != InputConstants.MOUSE_BUTTON_LEFT || layout == null || !layout.contains(mx, my)) {
 			return false;
 		}
 		if (crashed) {

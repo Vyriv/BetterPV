@@ -885,10 +885,15 @@ public final class ProfileViewerScreen extends Screen {
 				);
 			}
 			case FORAGING -> {
-				prepareStandardBody();
+				this.dungeonPage.blurField();
+				PvSubTab foragingSub = activeSub(PvSubTab.FORAGING_OVERVIEW);
+				if (foragingSub != PvSubTab.FORAGING_ATTRIBUTE_SHARDS) {
+					InventorySplitLayout.hideInventorySearch(this.inventorySearch);
+				}
 				this.foragingPage.render(
-					g, this.font, activeSub(PvSubTab.FORAGING_OVERVIEW),
-					x, y, w, h, mouseX, mouseY, this.width, this.height
+					g, this.font, foragingSub,
+					x, y, w, h, mouseX, mouseY, this.width, this.height,
+					this.inventorySearch
 				);
 			}
 			case FISHING -> {

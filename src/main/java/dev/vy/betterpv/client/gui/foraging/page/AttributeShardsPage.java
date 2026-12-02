@@ -31,13 +31,17 @@ import java.util.Map;
 import java.util.Locale;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /** Attribute Shards subtab with dual-scroll grid + cost list. */
 public final class AttributeShardsPage {
+	private static final int SEARCH_H = 16;
+	private static final int SEARCH_W = 110;
+	private static final String SEARCH_HINT = "Search..";
+
 	private final List<HoverZone> zones = new ArrayList<>();
 	private final Map<String, AttributeShardTooltip.Info> shardInfo = new HashMap<>();
 
@@ -60,9 +64,21 @@ public final class AttributeShardsPage {
 	private int sortY;
 	private int sortW;
 	private int sortH;
+	private String searchQuery = "";
 
 	public void reset() {
 		this.zones.clear();
+		this.attrGridScroll = 0;
+		this.attrListScroll = 0;
+		this.sortedSource = null;
+	}
+
+	public void setSearchQuery(String query) {
+		String next = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+		if (next.equals(this.searchQuery)) {
+			return;
+		}
+		this.searchQuery = next;
 		this.attrGridScroll = 0;
 		this.attrListScroll = 0;
 		this.sortedSource = null;
@@ -86,6 +102,23 @@ public final class AttributeShardsPage {
 			this.raritySorted = ForagingSnapshot.AttributeShardRow.byRarity(rows);
 		}
 		return this.raritySorted;
+	}
+
+	private List<ForagingSnapshot.AttributeShardRow> filtered(
+		List<ForagingSnapshot.AttributeShardRow> rows
+	) {
+		if (this.searchQuery.isBlank()) {
+			return rows;
+		}
+		List<ForagingSnapshot.AttributeShardRow> out = new ArrayList<>();
+		for (ForagingSnapshot.AttributeShardRow row : rows) {
+			String name = row.name() == null ? "" : row.name().toLowerCase(Locale.ROOT);
+			String id = row.stackId() == null ? "" : row.stackId().toLowerCase(Locale.ROOT);
+			if (name.contains(this.searchQuery) || id.contains(this.searchQuery)) {
+				out.add(row);
+			}
+		}
+		return out;
 	}
 
 	public void resetScroll() {
@@ -116,7 +149,7 @@ public final class AttributeShardsPage {
 
 	public void render(
 		GuiGraphicsExtractor g, Font font, ForagingSnapshot snapshot,
-		int x, int y, int w, int h, int mx, int my
+		int x, int y, int w, int h, int mx, int my, EditBox search
 	) {
 		this.zones.clear();
 		int rightW = Math.max(210, w * 42 / 100);
@@ -124,18 +157,28 @@ public final class AttributeShardsPage {
 		PvDraw.innerPanel(g, x, y, leftW, h);
 		PvDraw.innerPanel(g, x + leftW + GAP, y, rightW, h);
 
-		List<ForagingSnapshot.AttributeShardRow> rows = snapshot.attributeShards();
-		drawAttributeGrid(g, font, x, y, leftW, h, mx, my, rows);
-		drawAttributeCostList(g, font, x + leftW + GAP, y, rightW, h, mx, my, rows);
+		boolean catalogMissing = snapshot.attributeCatalogUnavailable();
+		List<ForagingSnapshot.AttributeShardRow> allRows = snapshot.attributeShards();
+		List<ForagingSnapshot.AttributeShardRow> rows = filtered(allRows);
+		drawAttributeGrid(g, font, x, y, leftW, h, mx, my, rows, catalogMissing, search);
+		drawAttributeCostList(g, font, x + leftW + GAP, y, rightW, h, mx, my, rows, catalogMissing, allRows.isEmpty());
 	}
 
 	public void drawHover(GuiGraphicsExtractor g, Font font, int mx, int my, int screenW, int screenH) {
 		ForagingUi.drawHover(g, font, this.zones, mx, my, screenW, screenH);
 	}
 
+	public void hideSearch(EditBox search) {
+		if (search == null) {
+			return;
+		}
+		search.setFocused(false);
+		search.setVisible(false);
+	}
+
 	private void drawAttributeGrid(
 		GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mx, int my,
-		List<ForagingSnapshot.AttributeShardRow> rows
+		List<ForagingSnapshot.AttributeShardRow> rows, boolean catalogMissing, EditBox search
 	) {
 		int lx = x + PAD;
 		int ly = y + PAD;
@@ -143,8 +186,23 @@ public final class AttributeShardsPage {
 		int bottom = y + h - PAD;
 
 		PvDraw.text(g, font, "Attribute Shards", lx, ly, PvDraw.COLOR_MUTED);
+		if (catalogMissing) {
+			hideSearch(search);
+			this.sortW = 0;
+			PvDraw.textCentered(g, font, "Attribute data unavailable",
+				x + w / 2, y + h / 2 - font.lineHeight / 2, PvDraw.COLOR_MUTED);
+			this.attrGridMaxScroll = 0;
+			this.attrGridScroll = 0;
+			this.attrGridW = 0;
+			this.attrGridH = 0;
+			return;
+		}
+		layoutSearch(g, font, search, lx, ly, lw, mx, my);
+		ly += Math.max(font.lineHeight, SEARCH_H) + 4;
+
 		if (rows.isEmpty()) {
-			PvDraw.textCentered(g, font, "No attribute data",
+			String empty = this.searchQuery.isBlank() ? "No attributes" : "No matching attributes";
+			PvDraw.textCentered(g, font, empty,
 				x + w / 2, y + h / 2 - font.lineHeight / 2, PvDraw.COLOR_MUTED);
 			this.attrGridMaxScroll = 0;
 			this.attrGridScroll = 0;
@@ -202,9 +260,39 @@ public final class AttributeShardsPage {
 		g.disableScissor();
 	}
 
+	private void layoutSearch(
+		GuiGraphicsExtractor g, Font font, EditBox search, int lx, int ly, int lw, int mx, int my
+	) {
+		if (search == null) {
+			return;
+		}
+		int titleW = font.width("Attribute Shards");
+		int boxW = Math.min(SEARCH_W, Math.max(72, lw / 3));
+		int boxX = Math.max(lx + titleW + 8, lx + lw - boxW);
+		int boxY = ly - 1;
+		boolean focused = search.isFocused();
+		PvDraw.fill(g, boxX, boxY, boxW, SEARCH_H, 0xAA101018);
+		g.outline(boxX, boxY, boxW, SEARCH_H, focused ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER);
+
+		int inset = 4;
+		int textH = Math.max(8, font.lineHeight);
+		search.setHint(Component.literal(SEARCH_HINT));
+		search.setMaxLength(48);
+		search.setWidth(Math.max(20, boxW - inset * 2));
+		search.setHeight(textH);
+		search.setX(boxX + inset);
+		search.setY(PvDraw.centeredTextY(font, boxY, SEARCH_H));
+		search.setVisible(true);
+		search.extractWidgetRenderState(g, mx, my, 0f);
+		if (search.getValue().isEmpty()) {
+			PvDraw.text(g, font, SEARCH_HINT, search.getX(), search.getY(), PvDraw.COLOR_MUTED);
+		}
+		setSearchQuery(search.getValue());
+	}
+
 	private void drawAttributeCostList(
 		GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mx, int my,
-		List<ForagingSnapshot.AttributeShardRow> rows
+		List<ForagingSnapshot.AttributeShardRow> rows, boolean catalogMissing, boolean allRowsEmpty
 	) {
 		int rx = x + PAD;
 		int ry = y + PAD;
@@ -212,6 +300,21 @@ public final class AttributeShardsPage {
 		int bottom = y + h - PAD;
 
 		PvDraw.text(g, font, "Not maxed", rx, ry, PvDraw.COLOR_MUTED);
+
+		if (catalogMissing || allRowsEmpty) {
+			PvDraw.textRight(g, font, "-", rx + rw, ry, PvDraw.COLOR_MUTED);
+			ry += font.lineHeight + 2;
+			PvDraw.text(g, font, "Cheapest to max", rx, ry, PvDraw.COLOR_MUTED);
+			ry += font.lineHeight + 2;
+			ry = ForagingUi.sectionSeparator(g, font, x, ry, w);
+			PvDraw.text(g, font, catalogMissing ? "Attribute data unavailable" : "No attributes",
+				rx, ry, PvDraw.COLOR_MUTED);
+			this.attrListMaxScroll = 0;
+			this.attrListScroll = 0;
+			this.attrListW = 0;
+			this.attrListH = 0;
+			return;
+		}
 
 		List<ForagingSnapshot.AttributeShardRow> notMaxed = new ArrayList<>();
 		for (ForagingSnapshot.AttributeShardRow row : rows) {
@@ -235,7 +338,8 @@ public final class AttributeShardsPage {
 			.thenComparingInt(r -> Math.max(0, r.shardsForMax() - r.shardsOwned())));
 
 		if (notMaxed.isEmpty()) {
-			PvDraw.text(g, font, "All maxed", rx, ry, COLOR_MAXED);
+			String empty = this.searchQuery.isBlank() ? "All maxed" : "No matching attributes";
+			PvDraw.text(g, font, empty, rx, ry, this.searchQuery.isBlank() ? COLOR_MAXED : PvDraw.COLOR_MUTED);
 			this.attrListMaxScroll = 0;
 			this.attrListScroll = 0;
 			this.attrListW = 0;

@@ -769,26 +769,12 @@ public final class DungeonPage {
 
 	private List<PvTooltip.Line> cataTip() {
 		List<PvTooltip.Line> lines = new ArrayList<>(plainTip(this.data.cataHover()));
-		DungeonSnapshot.HubRace race = this.data.hubRace();
-		if (race != null && race.present()) {
-			lines.add(PvTooltip.Line.divider());
-			lines.add(PvTooltip.Line.title("Dungeon Hub Race", PvDraw.COLOR_ACCENT));
-			if (!race.selectedRace().isBlank()) {
-				lines.add(PvTooltip.Line.row(
-					"Race", PvDraw.COLOR_MUTED, race.selectedRace(), PvDraw.COLOR_TEXT
-				));
-			}
-			if (!race.selectedSetting().isBlank()) {
-				lines.add(PvTooltip.Line.row(
-					"Setting", PvDraw.COLOR_MUTED, race.selectedSetting(), PvDraw.COLOR_TEXT
-				));
-			}
-			if (race.runback() != null) {
-				lines.add(PvTooltip.Line.row(
-					"Runback", PvDraw.COLOR_MUTED, race.runback() ? "On" : "Off", PvDraw.COLOR_TEXT
-				));
-			}
-		}
+		lines.add(PvTooltip.Line.row(
+			"Total Catacombs XP",
+			PvDraw.COLOR_MUTED,
+			FormatUtil.shortXp(this.data.cataXp()),
+			PvDraw.COLOR_GOLD
+		));
 		return lines;
 	}
 
@@ -800,6 +786,12 @@ public final class DungeonPage {
 		List<PvTooltip.Line> lines = new ArrayList<>();
 		int color = classColor(clazz.id());
 		lines.add(PvTooltip.Line.of(clazz.name() + " Lvl " + clazz.level(), color));
+		lines.add(PvTooltip.Line.row(
+			"Total XP",
+			PvDraw.COLOR_MUTED,
+			FormatUtil.shortXp(clazz.xp()),
+			PvDraw.COLOR_GOLD
+		));
 		for (String part : clazz.xpHover().split("\n")) {
 			if (!part.isBlank()) {
 				lines.add(PvTooltip.Line.plain(part));

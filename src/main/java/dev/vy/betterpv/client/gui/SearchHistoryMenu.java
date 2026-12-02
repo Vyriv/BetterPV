@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.vy.betterpv.client.api.SearchHistory;
 import dev.vy.betterpv.client.gui.mining.MiningUi;
 import java.util.List;
@@ -163,7 +164,7 @@ final class SearchHistoryMenu {
 		}
 		if (blocksMouse(mx, my)) {
 			int row = rowAt(mx, my);
-			if (row >= 0 && button == 0) {
+			if (row >= 0 && button == InputConstants.MOUSE_BUTTON_LEFT) {
 				String name = entries().get(row).name();
 				this.open = false;
 				this.opener.accept(name);

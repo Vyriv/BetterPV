@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.Reader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -47,15 +48,23 @@ public final class MiningHotmData {
 	}
 
 	public static void ensureLoaded() {
-		if (loaded) {
+		if (loaded && !perks.isEmpty()) {
+			return;
+		}
+		if (loaded && NeuRepoCache.isFullLoadDone()) {
 			return;
 		}
 		synchronized (MiningHotmData.class) {
-			if (loaded) {
+			if (loaded && !perks.isEmpty()) {
+				return;
+			}
+			if (loaded && NeuRepoCache.isFullLoadDone()) {
 				return;
 			}
 			loadFromDisk();
-			loaded = true;
+			if (!perks.isEmpty() || NeuRepoCache.isFullLoadDone()) {
+				loaded = true;
+			}
 		}
 	}
 
@@ -109,12 +118,13 @@ public final class MiningHotmData {
 	}
 
 	private static void loadFromDisk() {
-		Path path = Path.of(System.getProperty("user.home"),
-			".betterpv", "neu-repo", "repo", "constants", "hotmlayout.json");
-		if (!Files.isRegularFile(path)) {
-			BetterPV.LOGGER.debug("HOTM layout missing at {}", path);
+		Path path = NeuRepoCache.constantsFile("hotmlayout.json");
+		if (path == null || !Files.isRegularFile(path)) {
+			BetterPV.LOGGER.debug("HOTM layout missing");
 			perks = List.of();
 			byId = Map.of();
+			maxX = 0;
+			maxY = 0;
 			return;
 		}
 		try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {

@@ -52,10 +52,17 @@ public final class HypixelProfileSpyButton {
 				ProfileViewerOpener.open(target.player);
 				return false;
 			});
-			ScreenEvents.afterExtract(screen).register((scr, graphics, mouseX, mouseY, delta) -> {
+			// Icon with slots (under deferred tooltips). Own tip after extract so it stays on top.
+			ScreenEvents.afterForeground(screen).register((scr, graphics, mouseX, mouseY, delta) -> {
 				Target target = resolveTarget(scr);
 				if (target != null) {
-					drawButton(graphics, scr.getFont(), target, mouseX, mouseY, scr.width, scr.height);
+					drawIcon(graphics, target);
+				}
+			});
+			ScreenEvents.afterExtract(screen).register((scr, graphics, mouseX, mouseY, delta) -> {
+				Target target = resolveTarget(scr);
+				if (target != null && target.contains(mouseX, mouseY)) {
+					drawHoverTip(graphics, scr.getFont(), target, mouseX, mouseY, scr.width, scr.height);
 				}
 			});
 		});
@@ -173,21 +180,22 @@ public final class HypixelProfileSpyButton {
 		return null;
 	}
 
-	private static void drawButton(
-		GuiGraphicsExtractor g, Font font, Target target, int mouseX, int mouseY, int screenW, int screenH
-	) {
+	private static void drawIcon(GuiGraphicsExtractor g, Target target) {
 		if (icon == null) {
 			icon = new ItemStack(Items.COMMAND_BLOCK);
 		}
 		g.item(icon, target.x, target.y);
-		if (target.contains(mouseX, mouseY)) {
-			// Vanilla deferred tooltips are already drawn by now, so draw ours on a fresh stratum above the item.
-			g.nextStratum();
-			PvTooltip.drawStyled(
-				g, font, List.of(PvTooltip.Line.of("Click to open " + target.player + "'s PV!", TOOLTIP_COLOR)),
-				mouseX, mouseY, screenW, screenH
-			);
-		}
+	}
+
+	private static void drawHoverTip(
+		GuiGraphicsExtractor g, Font font, Target target, int mouseX, int mouseY, int screenW, int screenH
+	) {
+		// afterExtract is after deferred vanilla tooltips; keep our tip above the icon / other tips.
+		g.nextStratum();
+		PvTooltip.drawStyled(
+			g, font, List.of(PvTooltip.Line.of("Click to open " + target.player + "'s PV!", TOOLTIP_COLOR)),
+			mouseX, mouseY, screenW, screenH
+		);
 	}
 
 	private record Target(String player, int x, int y) {

@@ -1,6 +1,8 @@
 package dev.vy.betterpv.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.vy.betterpv.client.api.BetterPVConfig;
+import java.util.function.IntConsumer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -20,6 +22,8 @@ final class ProfileScaleSlider {
 	private boolean dragging;
 	private float opacity = IDLE_OPACITY;
 	private long lastFrameNanos;
+	/** Package-visible so unit tests can avoid FabricLoader config writes. */
+	IntConsumer scalePercentSetter = BetterPVConfig::setProfileViewerScalePercent;
 
 	void layoutViewport(int screenWidth, int screenHeight) {
 		Position position = position(screenWidth, screenHeight);
@@ -66,12 +70,14 @@ final class ProfileScaleSlider {
 		if (!contains(mouseX, mouseY)) {
 			return false;
 		}
-		if (button == 1) {
-			BetterPVConfig.setProfileViewerScalePercent(100);
+		// 26.3 switched GLFW→SDL: left is MOUSE_BUTTON_LEFT (1), right is MOUSE_BUTTON_RIGHT (3).
+		// Hardcoded 0/1 made left clicks look like RMB reset and blocked dragging on 26.3.
+		if (isResetButton(button)) {
+			this.scalePercentSetter.accept(100);
 			this.dragging = false;
 			return true;
 		}
-		if (button != 0) {
+		if (!isPrimaryButton(button)) {
 			return false;
 		}
 		this.dragging = true;
@@ -88,7 +94,7 @@ final class ProfileScaleSlider {
 	}
 
 	boolean mouseReleased(int button) {
-		if (button != 0 || !this.dragging) {
+		if (!isPrimaryButton(button) || !this.dragging) {
 			return false;
 		}
 		this.dragging = false;
@@ -99,13 +105,25 @@ final class ProfileScaleSlider {
 		return this.dragging;
 	}
 
+	boolean hits(double mouseX, double mouseY) {
+		return contains(mouseX, mouseY);
+	}
+
+	static boolean isPrimaryButton(int button) {
+		return button == InputConstants.MOUSE_BUTTON_LEFT;
+	}
+
+	static boolean isResetButton(int button) {
+		return button == InputConstants.MOUSE_BUTTON_RIGHT;
+	}
+
 	private boolean contains(double mouseX, double mouseY) {
 		return mouseX >= this.x - HIT_PAD && mouseX <= this.x + WIDTH + HIT_PAD
 			&& mouseY >= this.y - HIT_PAD && mouseY <= this.y + HEIGHT + HIT_PAD;
 	}
 
 	private void setFromMouse(double mouseX) {
-		BetterPVConfig.setProfileViewerScalePercent(percentAt(mouseX, this.x));
+		this.scalePercentSetter.accept(percentAt(mouseX, this.x));
 	}
 
 	static int percentAt(double mouseX, int trackX) {

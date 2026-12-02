@@ -9,6 +9,7 @@ import dev.vy.betterpv.client.gui.foraging.page.HuntingPage;
 import dev.vy.betterpv.client.gui.nav.PvSubTab;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 
 /** Foraging: Overview / HOTF / Hunting / Attribute Shards. */
 public final class ForagingPage {
@@ -46,22 +47,38 @@ public final class ForagingPage {
 		};
 	}
 
+	public void hideAttributeSearch(EditBox search) {
+		this.attributeShards.hideSearch(search);
+	}
+
 	public void render(
 		GuiGraphicsExtractor g, Font font, PvSubTab sub,
-		int x, int y, int w, int h, int mouseX, int mouseY, int screenW, int screenH
+		int x, int y, int w, int h, int mouseX, int mouseY, int screenW, int screenH,
+		EditBox attributeSearch
 	) {
 		PvSubTab mode = sub == null ? PvSubTab.FORAGING_OVERVIEW : sub;
 		if (mode != this.lastSub) {
+			PvSubTab previous = this.lastSub;
 			this.lastSub = mode;
 			this.attributeShards.resetScroll();
 			this.hunting.resetScroll();
+			if (mode != PvSubTab.FORAGING_ATTRIBUTE_SHARDS) {
+				this.attributeShards.hideSearch(attributeSearch);
+				if (previous == PvSubTab.FORAGING_ATTRIBUTE_SHARDS && attributeSearch != null) {
+					attributeSearch.setValue("");
+					this.attributeShards.setSearchQuery("");
+				}
+			} else if (attributeSearch != null) {
+				attributeSearch.setValue("");
+				this.attributeShards.setSearchQuery("");
+			}
 		}
 
 		switch (mode) {
 			case FORAGING_HOTF -> this.hotf.render(g, font, this.snapshot, x, y, w, h, mouseX, mouseY);
 			case FORAGING_HUNTING -> this.hunting.render(g, font, this.snapshot, x, y, w, h, mouseX, mouseY);
 			case FORAGING_ATTRIBUTE_SHARDS ->
-				this.attributeShards.render(g, font, this.snapshot, x, y, w, h, mouseX, mouseY);
+				this.attributeShards.render(g, font, this.snapshot, x, y, w, h, mouseX, mouseY, attributeSearch);
 			default -> this.overview.render(g, font, this.snapshot, x, y, w, h, mouseX, mouseY);
 		}
 	}

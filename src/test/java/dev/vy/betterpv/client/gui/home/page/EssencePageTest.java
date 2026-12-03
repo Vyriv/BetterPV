@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.gui.home.page;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
@@ -65,14 +67,14 @@ public final class EssencePageTest {
 	@Test
 	public void upDownKeysMoveSelectionAndStopAtEnds() {
 		EssencePage page = new EssencePage();
-		assertTrue(page.keyPressed(265));
+		assertTrue(page.keyPressed(InputConstants.KEY_UP));
 		assertEquals("wither", page.selectedEntry().def().id());
-		assertTrue(page.keyPressed(264));
+		assertTrue(page.keyPressed(InputConstants.KEY_DOWN));
 		assertEquals("undead", page.selectedEntry().def().id());
 		page.select(10);
-		assertTrue(page.keyPressed(264));
+		assertTrue(page.keyPressed(InputConstants.KEY_DOWN));
 		assertEquals("crimson", page.selectedEntry().def().id());
-		assertFalse(page.keyPressed(262));
+		assertFalse(page.keyPressed(InputConstants.KEY_RIGHT));
 	}
 
 	@Test

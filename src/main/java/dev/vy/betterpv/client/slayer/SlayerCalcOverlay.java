@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.slayer;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
@@ -194,14 +196,14 @@ public final class SlayerCalcOverlay {
 		if (!this.open) {
 			return false;
 		}
-		if (key == 256) {
+		if (key == InputConstants.KEY_ESCAPE) {
 			close();
 			return true;
 		}
 		if (!this.fieldFocus) {
 			return false;
 		}
-		if (key == 259) {
+		if (key == InputConstants.KEY_BACKSPACE) {
 			if (this.replaceOnType) {
 				this.levelText = "";
 				this.replaceOnType = false;

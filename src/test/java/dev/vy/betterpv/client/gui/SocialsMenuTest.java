@@ -132,11 +132,11 @@ public class SocialsMenuTest {
 	@Test
 	public void escapeClosesOnlyWhenOpen() {
 		SocialsMenu menu = menu();
-		assertFalse(menu.keyPressed(256));
+		assertFalse(menu.keyPressed(InputConstants.KEY_ESCAPE));
 		openAndLayout(menu);
 		assertFalse(menu.keyPressed(65));
 		assertTrue(menu.isOpen());
-		assertTrue(menu.keyPressed(256));
+		assertTrue(menu.keyPressed(InputConstants.KEY_ESCAPE));
 		assertFalse(menu.isOpen());
 	}
 

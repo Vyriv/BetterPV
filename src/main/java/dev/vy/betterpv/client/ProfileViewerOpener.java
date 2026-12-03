@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client;
 
+import dev.vy.betterpv.client.gui.LoadingEggFinale;
 import dev.vy.betterpv.client.gui.ProfileViewerScreen;
 import dev.vy.betterpv.client.gui.nav.PvSubTab;
 import dev.vy.betterpv.client.gui.nav.PvTab;
@@ -142,7 +143,7 @@ public final class ProfileViewerOpener {
 
 	public static void open(String name, PvTab tab, PvSubTab sub) {
 		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
+		if (client == null || LoadingEggFinale.isActive()) {
 			return;
 		}
 		pendingName = name == null || name.isBlank() ? null : name.trim();

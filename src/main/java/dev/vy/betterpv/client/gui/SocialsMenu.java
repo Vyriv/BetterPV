@@ -167,7 +167,7 @@ final class SocialsMenu {
 	}
 
 	boolean keyPressed(int key) {
-		if (this.open && key == 256) {
+		if (this.open && key == InputConstants.KEY_ESCAPE) {
 			this.open = false;
 			return true;
 		}

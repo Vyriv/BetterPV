@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.gui.collections.page;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -191,7 +193,7 @@ public class CollectionDetailTest {
 
 		view.open(COBBLE);
 		assertFalse(view.keyPressed(65));
-		assertTrue(view.keyPressed(256));
+		assertTrue(view.keyPressed(InputConstants.KEY_ESCAPE));
 		assertFalse(view.isOpen());
 	}
 

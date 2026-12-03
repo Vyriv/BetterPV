@@ -77,7 +77,7 @@ public class SearchHistoryMenuTest {
 		assertNull(menu.layout());
 		assertFalse(menu.blocksMouse(BOX_X + 5, BOX_Y + BOX_H + 5));
 		assertFalse(menu.mouseClicked(BOX_X + 5, BOX_Y + BOX_H + 5, InputConstants.MOUSE_BUTTON_LEFT));
-		assertFalse(menu.keyPressed(256));
+		assertFalse(menu.keyPressed(InputConstants.KEY_ESCAPE));
 	}
 
 	@Test
@@ -97,7 +97,7 @@ public class SearchHistoryMenuTest {
 	public void typingReopensAfterEscape() {
 		SearchHistoryMenu menu = menu();
 		focusAndLayout(menu, "");
-		assertTrue(menu.keyPressed(256));
+		assertTrue(menu.keyPressed(InputConstants.KEY_ESCAPE));
 		assertFalse(menu.isVisible());
 		menu.syncSearch(true, "");
 		assertFalse(menu.isVisible());

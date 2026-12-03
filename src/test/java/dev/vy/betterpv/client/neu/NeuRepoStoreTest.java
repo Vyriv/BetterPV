@@ -3,8 +3,8 @@ package dev.vy.betterpv.client.neu;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
+import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -132,21 +132,27 @@ public class NeuRepoStoreTest {
 		Path incoming = base.resolve("incoming");
 		writeRepo(incoming, "new");
 
+		boolean promoted = false;
 		try (RandomAccessFile raf = new RandomAccessFile(locked.toFile(), "rw")) {
 			raf.getChannel().lock();
 			try {
 				NeuRepoStore.promote(incoming, base);
-				fail("expected promote to fail while live constants file is locked");
-			} catch (Exception expected) {
-				// Windows may fail renaming the live tree aside while a file is locked.
+				promoted = true;
+			} catch (IOException expected) {
+				// Windows can reject a move or copy of a locked file; Linux can rename it.
 			}
 		}
 
-		// Live tree must still be a complete old-or-new repo, never a half-copied mix.
-		assertTrue(NeuRepoStore.isValidRepoContent(live) || NeuRepoStore.isValidRepoContent(NeuRepoStore.backupRoot(base)));
-		if (NeuRepoStore.isValidRepoContent(live)) {
+		if (promoted) {
+			assertCompleteRepo(live, "new");
+			assertFalse(Files.exists(NeuRepoStore.stagingRoot(base)));
+			assertFalse(Files.exists(NeuRepoStore.backupRoot(base)));
+			assertFalse(Files.exists(incoming));
+		} else {
+			assertTrue("failed promotion must remain recoverable", NeuRepoStore.recover(base));
 			String marker = readMarker(live);
 			assertTrue("marker=" + marker, marker.equals("old") || marker.equals("new"));
+			assertCompleteRepo(live, marker);
 		}
 	}
 
@@ -173,5 +179,13 @@ public class NeuRepoStoreTest {
 
 	private static String readMarker(Path root) throws Exception {
 		return Files.readString(root.resolve("constants").resolve("marker.txt"), StandardCharsets.UTF_8).trim();
+	}
+
+	private static void assertCompleteRepo(Path root, String marker) throws Exception {
+		assertTrue(NeuRepoStore.isValidRepoContent(root));
+		assertEquals(marker, readMarker(root));
+		assertEquals("{\"marker\":\"" + marker + "\"}",
+			Files.readString(root.resolve("constants").resolve("hotmlayout.json"), StandardCharsets.UTF_8));
+		assertEquals("{}", Files.readString(root.resolve("items").resolve("EXAMPLE.json"), StandardCharsets.UTF_8));
 	}
 }

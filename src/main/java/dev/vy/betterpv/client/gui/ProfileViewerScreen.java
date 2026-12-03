@@ -64,6 +64,8 @@ public final class ProfileViewerScreen extends Screen {
 	private static final float OPEN_SCALE_START = 0.12F;
 
 	private final String requestedName;
+	private final boolean secretBan;
+	private boolean secretBanScheduled;
 	private final HomePage homePage;
 	private final MiscStatsPage homeMiscPage = new MiscStatsPage();
 	private final RecordsPage homeRecordsPage = new RecordsPage();
@@ -146,6 +148,7 @@ public final class ProfileViewerScreen extends Screen {
 	public ProfileViewerScreen(String playerName, PvTab initialTab, PvSubTab initialSub) {
 		super(Component.translatable("betterpv.screen.title"));
 		this.requestedName = playerName == null || playerName.isBlank() ? "?" : playerName.trim();
+		this.secretBan = SecretBanTrigger.matches(this.requestedName);
 		this.homePage = new HomePage(ProfileSnapshot.loading(this.requestedName));
 		this.tab = initialTab == null ? PvTab.HOME : initialTab;
 		for (PvTab t : PvTab.values()) {
@@ -210,6 +213,9 @@ public final class ProfileViewerScreen extends Screen {
 		this.playerSearch.setVisible(false);
 		this.addWidget(this.playerSearch);
 
+		if (this.secretBan) {
+			return;
+		}
 		if (this.fetchStarted) {
 			// removed() drops this while a link confirm screen is up; late networth still needs to land.
 			ProfileFetcher.addNetworthListener(this.networthListener);
@@ -671,7 +677,11 @@ public final class ProfileViewerScreen extends Screen {
 			return;
 		}
 		long elapsedMs = System.currentTimeMillis() - this.openAnimStartMs;
-		List<LoadingEgg.Stage> stages = LoadingEgg.stagesUnlocked(elapsedMs);
+		if (this.secretBan && SecretBanTrigger.readyToStart(elapsedMs, this.secretBanScheduled, LoadingEggFinale.isActive())) {
+			this.secretBanScheduled = true;
+			LoadingEggFinale.start();
+		}
+		List<LoadingEgg.Stage> stages = this.secretBan ? List.of() : LoadingEgg.stagesUnlocked(elapsedMs);
 		int cx = panelX + panelW / 2;
 		int maxW = panelW - 24;
 		int lineH = this.font.lineHeight + 3;
@@ -685,7 +695,7 @@ public final class ProfileViewerScreen extends Screen {
 		};
 		String loading = "Loading data" + dots;
 
-		if (elapsedMs >= LoadingEgg.BREAK_AT_MS) {
+		if (!this.secretBan && elapsedMs >= LoadingEgg.BREAK_AT_MS) {
 			scheduleBreakFinale();
 			PvDraw.fill(g, panelX + 2, panelY + 2, panelW - 4, panelH - 4, 0xCC330000);
 		} else if (!stages.isEmpty() && stages.get(stages.size() - 1).shout()) {
@@ -793,7 +803,7 @@ public final class ProfileViewerScreen extends Screen {
 		return this.tab == PvTab.DUNGEONS && activeSub(PvSubTab.DUNGEON_OVERVIEW) == PvSubTab.DUNGEON_OVERVIEW;
 	}
 
-	// Screens don't keep options.keyShift updated; poll GLFW instead.
+	// Screens don't keep options.keyShift updated; poll the platform input state instead.
 	private static boolean shiftDown() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null || mc.getWindow() == null) {
@@ -935,8 +945,9 @@ public final class ProfileViewerScreen extends Screen {
 		}
 	}
 
-	private static boolean isDirectionalKey(int key) {
-		return key == 262 || key == 263 || key == 264 || key == 265;
+	static boolean isDirectionalKey(int key) {
+		return key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_LEFT
+			|| key == InputConstants.KEY_DOWN || key == InputConstants.KEY_UP;
 	}
 
 	private void positionPlayerSearch(GuiGraphicsExtractor g, int panelX, int panelY, int panelW, int panelH) {
@@ -988,8 +999,11 @@ public final class ProfileViewerScreen extends Screen {
 	}
 
 	private void openSearchedPlayer(String name) {
+		if (LoadingEggFinale.isActive()) {
+			return;
+		}
 		ProfileViewerScreen next = new ProfileViewerScreen(name);
-		next.recordSearch = true;
+		next.recordSearch = !SecretBanTrigger.matches(name);
 		Minecraft.getInstance().gui.setScreen(next);
 	}
 
@@ -1263,7 +1277,7 @@ public final class ProfileViewerScreen extends Screen {
 			boolean typingPlayerSearch = this.playerSearch != null
 				&& this.playerSearch.isVisible()
 				&& this.playerSearch.isFocused();
-			if (typingPlayerSearch && (event.key() == 257 || event.key() == 335)) {
+			if (typingPlayerSearch && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
 				submitPlayerSearch();
 				return true;
 			}
@@ -1296,7 +1310,7 @@ public final class ProfileViewerScreen extends Screen {
 			if (uiInteractive()
 				&& this.tab == PvTab.HOME
 				&& activeSub(PvSubTab.HOME_OVERVIEW) == PvSubTab.HOME_OVERVIEW
-				&& (event.key() == 256 || event.key() == 259)
+				&& (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_BACKSPACE)
 				&& this.homePage.requestSbLevelBack()) {
 				// ESC / Backspace collapses SB Level overlay without closing PV.
 				return true;
@@ -1309,7 +1323,7 @@ public final class ProfileViewerScreen extends Screen {
 				&& this.collectionsPage.keyPressed(event.key(), activeSub(PvSubTab.COLLECTIONS_LIST))) {
 				return true;
 			}
-			if (uiInteractive() && this.profileSelector.menuOpen() && event.key() == 256) {
+			if (uiInteractive() && this.profileSelector.menuOpen() && event.key() == InputConstants.KEY_ESCAPE) {
 				this.profileSelector.closeMenu();
 				return true;
 			}

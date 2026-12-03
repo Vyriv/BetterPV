@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.gui.home.page;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.vy.betterpv.client.data.CrimsonSnapshot;
 import dev.vy.betterpv.client.data.DungeonSnapshot;
 import dev.vy.betterpv.client.data.EssenceSummary;
@@ -126,11 +128,11 @@ public final class EssencePage {
 	}
 
 	public boolean keyPressed(int keyCode) {
-		if (keyCode == 264) {
+		if (keyCode == InputConstants.KEY_DOWN) {
 			select(this.selected + 1);
 			return true;
 		}
-		if (keyCode == 265) {
+		if (keyCode == InputConstants.KEY_UP) {
 			select(this.selected - 1);
 			return true;
 		}

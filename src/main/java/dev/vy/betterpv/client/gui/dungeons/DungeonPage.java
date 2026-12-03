@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.gui.dungeons;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.vy.betterpv.client.data.DungeonSnapshot;
 import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.dungeons.CataXpCalculator;
@@ -167,7 +169,7 @@ public final class DungeonPage {
 
 	public boolean keyPressed(int key) {
 		if (this.overlay.isOpen()) {
-			if (key == 256) {
+			if (key == InputConstants.KEY_ESCAPE) {
 				this.overlay.close();
 				return true;
 			}
@@ -176,11 +178,11 @@ public final class DungeonPage {
 		if (this.focus == FieldFocus.NONE) {
 			return false;
 		}
-		if (key == 256) { // Esc
+		if (key == InputConstants.KEY_ESCAPE) { // Esc
 			blurField();
 			return true;
 		}
-		if (key == 257 || key == 335) { // Enter
+		if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) { // Enter
 			if (this.focus == FieldFocus.CLASS) {
 				runClassCalc();
 			} else {
@@ -188,7 +190,7 @@ public final class DungeonPage {
 			}
 			return true;
 		}
-		if (key == 259) { // Backspace
+		if (key == InputConstants.KEY_BACKSPACE) { // Backspace
 			if (this.replaceOnType) {
 				if (this.focus == FieldFocus.CLASS) {
 					this.classLevelText = "";

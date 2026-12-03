@@ -1,5 +1,7 @@
 package dev.vy.betterpv.client.gui.collections.page;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import dev.vy.betterpv.client.data.BossCollections;
 import dev.vy.betterpv.client.data.CollectionSnapshot;
 import dev.vy.betterpv.client.data.FormatUtil;
@@ -118,7 +120,7 @@ final class CollectionDetailView {
 	}
 
 	boolean keyPressed(int key) {
-		if (this.item != null && key == 256) {
+		if (this.item != null && key == InputConstants.KEY_ESCAPE) {
 			close();
 			return true;
 		}

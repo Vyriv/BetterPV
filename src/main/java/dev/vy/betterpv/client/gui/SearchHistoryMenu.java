@@ -182,7 +182,7 @@ final class SearchHistoryMenu {
 	}
 
 	boolean keyPressed(int key) {
-		if (key == 256 && isVisible()) {
+		if (key == InputConstants.KEY_ESCAPE && isVisible()) {
 			this.open = false;
 			return true;
 		}

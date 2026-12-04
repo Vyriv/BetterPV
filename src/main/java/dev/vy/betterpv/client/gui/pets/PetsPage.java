@@ -79,6 +79,10 @@ public final class PetsPage {
 	private List<PetSnapshot.Entry> sorted = List.of();
 	private int sortHitX;
 	private int sortHitY;
+	private List<PvTooltip.Line> ownershipTip;
+	private int speciesOwned;
+	private int speciesMaxed;
+	private int speciesTotal;
 	private int sortHitW;
 	private int sortHitH;
 
@@ -93,6 +97,11 @@ public final class PetsPage {
 			owned.add(key);
 			ownedBestTier.merge(key, pet.tierIndex(), Math::max);
 		}
+		var completion = PetListRules.completion(this.snapshot.pets(),
+			PetLoreResolver.petTypes().stream().map(PetLoreResolver.PetType::type).toList());
+		this.speciesOwned = completion.owned();
+		this.speciesMaxed = completion.maxed();
+		this.speciesTotal = completion.total();
 		List<PetLoreResolver.PetType> missing = new ArrayList<>();
 		for (PetLoreResolver.PetType type : PetLoreResolver.petTypes()) {
 			String key = type.type().toUpperCase(Locale.ROOT);
@@ -140,6 +149,10 @@ public final class PetsPage {
 	}
 
 	public void renderTooltip(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, int screenW, int screenH) {
+		if (this.ownershipTip != null) {
+			PvTooltip.drawStyled(g, font, this.ownershipTip, mouseX, mouseY, screenW, screenH);
+			return;
+		}
 		if (this.xpHover != null
 			&& mouseX >= this.xpBarX && mouseX < this.xpBarX + this.xpBarW
 			&& mouseY >= this.xpBarY && mouseY < this.xpBarY + this.xpBarH) {
@@ -259,6 +272,18 @@ public final class PetsPage {
 		this.gridY = showSummary
 			? summaryY + font.lineHeight + 4
 			: y + 6 + font.lineHeight + 6;
+		String ownership = "Owned: " + this.speciesOwned + "/" + this.speciesTotal
+			+ " · Maxed: " + this.speciesMaxed + "/" + this.speciesTotal;
+		PvDraw.text(g, font, ownership, gridX, this.gridY, PvDraw.COLOR_ACCENT);
+		this.ownershipTip = null;
+		if (this.speciesTotal > 0 && mouseX >= gridX && mouseX < gridX + font.width(ownership)
+			&& mouseY >= this.gridY && mouseY < this.gridY + font.lineHeight) {
+			this.ownershipTip = List.of(
+				PvTooltip.Line.meta("Owned: " + FormatUtil.percent((double) this.speciesOwned / this.speciesTotal)),
+				PvTooltip.Line.meta("Maxed: " + FormatUtil.percent((double) this.speciesMaxed / this.speciesTotal))
+			);
+		}
+		this.gridY += font.lineHeight + 4;
 		int gridW = w - PAD * 2;
 		this.gridH = Math.max(0, y + h - PAD - this.gridY);
 

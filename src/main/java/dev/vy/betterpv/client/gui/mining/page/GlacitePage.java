@@ -72,11 +72,17 @@ public final class GlacitePage {
 		String fossilCount = String.valueOf(fossils.size());
 		int fossilTop = ly;
 		ly = MiningUi.statLine(g, font, "Fossils donated", fossilCount, lx, ly, lw, PvDraw.COLOR_ACCENT);
-		if (!fossils.isEmpty()) {
+		{
 			List<PvTooltip.Line> tip = new ArrayList<>();
 			tip.add(PvTooltip.Line.of("Fossils donated", PvDraw.COLOR_MUTED));
+			var donated = new java.util.HashSet<String>();
 			for (String fossil : fossils) {
-				tip.add(PvTooltip.Line.of(MiningUi.title(fossil), MiningUi.PLACED));
+				donated.add(fossil.toLowerCase(java.util.Locale.ROOT).replaceFirst("_fossil$", ""));
+			}
+			for (String fossil : List.of("claw", "clubbed", "footprint", "helix", "spine", "tusk", "ugly", "webbed")) {
+				boolean complete = donated.contains(fossil);
+				tip.add(PvTooltip.Line.of((complete ? "Donated: " : "Missing: ") + MiningUi.title(fossil),
+					complete ? MiningUi.PLACED : PvDraw.COLOR_MUTED));
 			}
 			zones.add(HoverZone.of(lx, fossilTop, lw, MiningUi.STAT_ROW, tip));
 		}

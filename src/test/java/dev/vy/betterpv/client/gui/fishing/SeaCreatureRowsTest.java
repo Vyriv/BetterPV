@@ -12,7 +12,7 @@ public class SeaCreatureRowsTest {
 	private static BestiarySnapshot.FamilyProgress fam(String name, long kills) {
 		BestiaryData.Family def = new BestiaryData.Family(
 			"fishing:" + name, name, "fishing", 1, "", 0, List.of(), "", "");
-		return new BestiarySnapshot.FamilyProgress(def, kills, 0L, 0, 0, 0L, 0L, false);
+		return new BestiarySnapshot.FamilyProgress(def, kills, 0L, 0, 0, 0L, 0L, false, 0L);
 	}
 
 	@Test

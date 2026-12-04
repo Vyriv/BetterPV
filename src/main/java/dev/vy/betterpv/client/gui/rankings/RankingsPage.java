@@ -1,6 +1,8 @@
 package dev.vy.betterpv.client.gui.rankings;
 
+import dev.vy.betterpv.client.data.BestiaryData;
 import dev.vy.betterpv.client.data.EliteBoards;
+import dev.vy.betterpv.client.gui.bestiary.BestiaryPage;
 import dev.vy.betterpv.client.data.EliteRankings;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
@@ -64,7 +66,7 @@ public final class RankingsPage {
 	private static final String RETRY = "Click to retry";
 	private static final Map<String, ItemStack> VANILLA_ICONS = new HashMap<>();
 	private static final Map<String, String> COLLECTION_ICONS = new HashMap<>();
-	private static final Map<String, ItemStack> SKYBLOCK_HEADS = new HashMap<>();
+	private static final Map<String, ItemStack> SKYBLOCK_ICONS = new HashMap<>();
 
 	private EliteRankings rankings = EliteRankings.idle();
 	private int scroll;
@@ -239,7 +241,7 @@ public final class RankingsPage {
 		PvDraw.text(g, font, EliteRankings.rankLabel(entry.rank()), x + CELL_PAD, textY, rankColor(entry.rank()));
 
 		int iconX = rankRight + CELL_GAP;
-		drawIcon(g, board, iconX, y + (layout.cardH - layout.icon) / 2, layout.icon);
+		drawIcon(g, entry, board, iconX, y + (layout.cardH - layout.icon) / 2, layout.icon);
 
 		int valueRight = x + w - CELL_PAD;
 		PvDraw.text(g, font, entry.compactAmount(), valueRight - this.valueColW, textY, PvDraw.COLOR_TEXT);
@@ -260,12 +262,17 @@ public final class RankingsPage {
 		}
 	}
 
-	private static void drawIcon(GuiGraphicsExtractor g, EliteBoards.Board board, int x, int y, int size) {
+	private static void drawIcon(GuiGraphicsExtractor g, EliteRankings.Entry entry, EliteBoards.Board board, int x, int y, int size) {
+		if (entry.id().startsWith("bestiary-")) {
+			ItemStack icon = bestiaryIcon(entry);
+			CollectionsUi.drawVanillaIcon(g, icon, x, y, size);
+			return;
+		}
 		if (board.hasCollectionIcon()) {
 			CollectionsUi.drawIcon(g, collectionIconId(board.collectionId()), x, y, size);
 			return;
 		}
-		ItemStack head = board.hasSkyBlockIcon() ? skyblockHead(board.skyblockItem()) : ItemStack.EMPTY;
+		ItemStack head = board.hasSkyBlockIcon() ? skyblockIcon(board.skyblockItem()) : ItemStack.EMPTY;
 		if (!head.isEmpty()) {
 			SkyBlockIconRenderer.draw(g, head, board.skyblockItem(), x, y, size);
 		} else {
@@ -273,17 +280,46 @@ public final class RankingsPage {
 		}
 	}
 
-	/** Textured NEU head for {@code id}, or empty while the repo item is unavailable. */
-	private static ItemStack skyblockHead(String id) {
-		ItemStack cached = SKYBLOCK_HEADS.get(id);
+	private static ItemStack bestiaryIcon(EliteRankings.Entry entry) {
+		ItemStack cached = SKYBLOCK_ICONS.get(entry.id());
+		if (cached != null) {
+			return cached;
+		}
+		BestiaryData.ensureLoaded();
+		String id = entry.id().toLowerCase(java.util.Locale.ROOT);
+		String label = entry.label();
+		var families = BestiaryData.categories().stream().flatMap(category -> category.families().stream()).toList();
+		var matches = families.stream().filter(family -> bestiaryBoardId(family.name()).equals(id)).limit(2).toList();
+		if (matches.isEmpty()) {
+			matches = families.stream().filter(family -> family.name().equalsIgnoreCase(label)).limit(2).toList();
+		}
+		if (matches.size() == 1) {
+			ItemStack icon = BestiaryPage.resolveFamilyIcon(matches.getFirst());
+			if (!icon.isEmpty()) {
+				SKYBLOCK_ICONS.put(entry.id(), icon);
+				return icon;
+			}
+		}
+		return vanillaIcon("book");
+	}
+
+	static String bestiaryBoardId(String familyName) {
+		return "bestiary-" + familyName.toLowerCase(java.util.Locale.ROOT)
+			.replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+	}
+
+	/** Resolved NEU or SkyBlock icon, or empty while the item is unavailable. */
+	private static ItemStack skyblockIcon(String id) {
+		ItemStack cached = SKYBLOCK_ICONS.get(id);
 		if (cached != null) {
 			return cached;
 		}
 		ItemStack stack = SkyBlockItemFactory.iconStack(id);
-		if (!GardenUi.isTexturedHead(stack)) {
+		if (!SkyBlockIconRenderer.hasKnownIcon(id) && (stack.isEmpty() || stack.is(Items.PAPER)
+			|| stack.is(Items.PLAYER_HEAD) && !GardenUi.isTexturedHead(stack))) {
 			return ItemStack.EMPTY;
 		}
-		SKYBLOCK_HEADS.put(id, stack);
+		SKYBLOCK_ICONS.put(id, stack);
 		return stack;
 	}
 

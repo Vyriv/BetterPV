@@ -195,6 +195,11 @@ public final class RankingsPageTest {
 	}
 
 	@Test
+	public void smolderingBlazeUsesItsBestiaryFamilyId() {
+		assertEquals("bestiary-smoldering-blaze", RankingsPage.bestiaryBoardId("Smoldering Blaze"));
+	}
+
+	@Test
 	public void rankingsIsAHomeSubTabNotATopLevelTab() {
 		assertEquals(PvSubTab.HOME_RANKINGS, PvTab.HOME.subTabs()[PvTab.HOME.subTabs().length - 1]);
 		for (PvTab tab : PvTab.values()) {

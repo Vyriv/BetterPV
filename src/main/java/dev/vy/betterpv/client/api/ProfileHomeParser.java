@@ -407,6 +407,7 @@ final class ProfileHomeParser {
 
 	static List<ProfileSnapshot.SlayerEntry> buildHomeSlayers(JsonObject member) {
 		List<ProfileSnapshot.SlayerEntry> slayers = new ArrayList<>();
+		List<dev.vy.betterpv.client.gui.PvTooltip.Line> estimates = slayerFailureLines(member);
 		for (String[] pair : HOME_SLAYERS) {
 			float xp = Leveling.readSlayerXp(member, pair[0]);
 			JsonArray slayerTable = RepoData.slayerXp(pair[0]);
@@ -417,6 +418,8 @@ final class ProfileHomeParser {
 			for (int kill : kills) {
 				killList.add(kill);
 			}
+			var tooltip = new ArrayList<>(progress.slayerHoverLinesWithKills(pair[1], pair[0], kills));
+			tooltip.addAll(estimates);
 			slayers.add(new ProfileSnapshot.SlayerEntry(
 				pair[0],
 				pair[1],
@@ -426,10 +429,54 @@ final class ProfileHomeParser {
 				(float) progress.totalXp(),
 				progress.slayerHoverWithKills(pair[1], pair[0], kills),
 				killList,
-				progress.slayerHoverLinesWithKills(pair[1], pair[0], kills)
+				List.copyOf(tooltip)
 			));
 		}
 		return slayers;
+	}
+
+	record SlayerFailureEstimate(long failures, long coins, boolean available, boolean partial) {}
+
+	static SlayerFailureEstimate estimateSlayerFailures(JsonObject member) {
+		var active = parseActiveSlayerQuest(member);
+		long failures = 0;
+		long coins = 0;
+		boolean available = false;
+		boolean partial = false;
+		for (String[] entry : HOME_SLAYERS) {
+			JsonObject boss = Leveling.slayerBossObject(member, entry[0]);
+			if (boss == null) {
+				continue;
+			}
+			for (int index = 0; index < 5; index++) {
+				Float attempts = Leveling.num(boss.get("boss_attempts_tier_" + index));
+				Float kills = Leveling.num(boss.get("boss_kills_tier_" + index));
+				if (attempts == null || kills == null || attempts < kills || kills < 0) {
+					partial |= attempts != null || kills != null;
+					continue;
+				}
+				boolean ongoing = active != null && entry[0].equals(active.typeId()) && active.tier() == index + 1;
+				long failed = Math.max(0, Math.round(attempts) - (long) Math.round(kills) - (ongoing ? 1 : 0));
+				available = true;
+				failures += failed;
+				if ("vampire".equals(entry[0])) {
+					partial |= failed > 0;
+				} else {
+					coins += failed * dev.vy.betterpv.client.slayer.SlayerXpCalculator.baseQuestCost(index + 1);
+				}
+			}
+		}
+		return new SlayerFailureEstimate(failures, coins, available, partial);
+	}
+
+	private static List<dev.vy.betterpv.client.gui.PvTooltip.Line> slayerFailureLines(JsonObject member) {
+		var estimate = estimateSlayerFailures(member);
+		var lines = new ArrayList<dev.vy.betterpv.client.gui.PvTooltip.Line>();
+		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Failed Quests: "
+			+ (estimate.available() ? "~" + dev.vy.betterpv.client.data.FormatUtil.commas(estimate.failures()) : "Unknown")));
+		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Coins Wasted: "
+			+ (estimate.available() ? "~" + dev.vy.betterpv.client.data.FormatUtil.commas(estimate.coins()) : "Unknown")));
+		return lines;
 	}
 
 	static List<ProfileSnapshot.BankTransaction> parseBankTransactions(JsonObject profileRoot) {

@@ -9,7 +9,6 @@ import dev.vy.betterpv.client.api.HypixelApiClient;
 import dev.vy.betterpv.client.api.ProfileFetcher;
 import dev.vy.betterpv.client.data.EliteRankings;
 import dev.vy.betterpv.client.data.EventsSnapshot;
-import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.GardenSnapshot;
 import dev.vy.betterpv.client.data.GuildStatus;
 import dev.vy.betterpv.client.data.MuseumCache;
@@ -360,9 +359,7 @@ final class ProfileScreenDataLoader {
 			return;
 		}
 		if (force && !MuseumCache.canRefresh(uuid, id)) {
-			this.screen.museumPage().applyError("Refresh ready in " + FormatUtil.prettySpan(
-				MuseumCache.refreshReadyInMs(uuid, id)
-			));
+			this.screen.museumPage().showRefreshCooldown(MuseumCache.refreshReadyInMs(uuid, id));
 			return;
 		}
 		this.museumFetchStarted = true;

@@ -10,6 +10,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 public final class SlayerXpCalculator {
+	public static int baseQuestCost(int tier) {
+		return tier > 0 && tier <= QUEST_COSTS.length ? QUEST_COSTS[tier - 1] : 0;
+	}
+
 	private static final int[] QUEST_COSTS = { 2_000, 7_500, 20_000, 50_000, 100_000 };
 
 	private SlayerXpCalculator() {

@@ -54,6 +54,36 @@ public final class PetListRules {
 		return rank == 0;
 	}
 
+	public record Completion(int owned, int maxed, int total) {}
+
+	public static Completion completion(List<PetSnapshot.Entry> pets, List<String> catalog) {
+		Set<String> all = new java.util.HashSet<>();
+		Set<String> owned = new java.util.HashSet<>();
+		Set<String> maxed = new java.util.HashSet<>();
+		for (String type : catalog) {
+			String species = species(type);
+			if (!species.isBlank() && !HIDDEN.contains(species)) {
+				all.add(species);
+			}
+		}
+		for (PetSnapshot.Entry pet : pets) {
+			String species = species(pet.type());
+			if (species.isBlank() || HIDDEN.contains(species)) {
+				continue;
+			}
+			all.add(species);
+			owned.add(species);
+			if (pet.maxLevel() > 0 && pet.level() >= pet.maxLevel()) {
+				maxed.add(species);
+			}
+		}
+		return new Completion(owned.size(), maxed.size(), all.size());
+	}
+
+	private static String species(String type) {
+		return wispRank(type) >= 0 ? WISP_LADDER.getFirst() : key(type);
+	}
+
 	public static int wispRank(String type) {
 		return WISP_LADDER.indexOf(key(type));
 	}

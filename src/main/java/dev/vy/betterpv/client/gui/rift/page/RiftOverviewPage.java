@@ -24,6 +24,9 @@ public final class RiftOverviewPage {
 	private int questMaxScroll;
 	private int questViewX;
 	private int questViewY;
+	private final java.util.Set<String> collapsedRegions = new java.util.HashSet<>();
+	private final List<RegionHit> regionHits = new ArrayList<>();
+	private record RegionHit(String title, int top, int bottom) {}
 	private int questViewW;
 	private int questViewH;
 
@@ -37,6 +40,8 @@ public final class RiftOverviewPage {
 
 	public void resetScroll() {
 		this.questScroll = 0;
+		this.collapsedRegions.clear();
+		this.regionHits.clear();
 		this.leftQuestFace = false;
 		this.leftFlipTarget = false;
 		this.leftFlipStartMs = 0L;
@@ -49,6 +54,16 @@ public final class RiftOverviewPage {
 		}
 		if (this.leftFlipStartMs != 0L) {
 			return true;
+		}
+		if (this.leftQuestFace && mx >= this.questViewX && mx < this.questViewX + this.questViewW) {
+			for (RegionHit hit : this.regionHits) {
+				if (my >= hit.top() && my < hit.bottom()) {
+					if (!this.collapsedRegions.add(hit.title())) {
+						this.collapsedRegions.remove(hit.title());
+					}
+					return true;
+				}
+			}
 		}
 		this.leftFlipTarget = !this.leftQuestFace;
 		this.leftFlipStartMs = System.currentTimeMillis();
@@ -140,7 +155,7 @@ public final class RiftOverviewPage {
 		}
 
 		if (showQuests) {
-			drawQuestFace(snapshot, g, font, x, y, w, h);
+			drawQuestFace(snapshot, ui, g, font, x, y, w, h);
 		} else {
 			this.questMaxScroll = 0;
 			this.questViewH = 0;
@@ -215,16 +230,17 @@ public final class RiftOverviewPage {
 	}
 
 	private void drawQuestFace(
-		RiftSnapshot snapshot, GuiGraphicsExtractor g, Font font, int x, int y, int w, int h
+		RiftSnapshot snapshot, RiftUi ui, GuiGraphicsExtractor g, Font font, int x, int y, int w, int h
 	) {
 		int lx = x + PAD;
 		int ly = y + PAD;
 		int lw = w - PAD * 2;
 		int bottom = y + h - PAD;
 
-		PvDraw.text(g, font, "Quest progress", lx, ly, ZONE_COLOR);
+		PvDraw.text(g, font, "Rift Guide", lx, ly, ZONE_COLOR);
 		ly += STAT_ROW + 2;
 
+		this.regionHits.clear();
 		List<RiftSnapshot.QuestRegion> quests = snapshot.questRegions();
 		if (quests.isEmpty()) {
 			this.questMaxScroll = 0;
@@ -252,13 +268,29 @@ public final class RiftOverviewPage {
 				qy += REGION_GAP;
 			}
 			firstRegion = false;
+			boolean collapsed = this.collapsedRegions.contains(region.title());
 			if (qy + STAT_ROW > ly && qy < ly + this.questViewH) {
-				PvDraw.text(g, font, RiftUi.trim(font, region.title(), lw), lx, qy, PvDraw.COLOR_ACCENT);
+				String label = (collapsed ? "+ " : "- ") + region.title();
+				PvDraw.text(g, font, RiftUi.trim(font, label, lw), lx, qy, PvDraw.COLOR_ACCENT);
+				this.regionHits.add(new RegionHit(region.title(), Math.max(qy, ly),
+					Math.min(qy + STAT_ROW, ly + this.questViewH)));
 			}
 			qy += STAT_ROW;
+			if (collapsed) {
+				continue;
+			}
 			for (RiftSnapshot.QuestLine line : region.lines()) {
 				if (qy + font.lineHeight > ly && qy < ly + this.questViewH) {
-					RiftUi.questRow(g, font, line.label(), line.value(), lx, qy, lw);
+					String[] parts = line.value().split(" · ", 2);
+					RiftUi.questRow(g, font, line.label(), parts[0], lx, qy, lw);
+					if (parts.length > 1) {
+						int top = Math.max(qy, ly);
+						int end = Math.min(qy + STAT_ROW, ly + this.questViewH);
+						ui.zones.add(new RiftUi.HoverZone(lx, top, lw, end - top, List.of(
+							PvTooltip.Line.title(line.label(), PvDraw.COLOR_TEXT),
+							PvTooltip.Line.meta(parts[1])
+						)));
+					}
 				}
 				qy += STAT_ROW;
 			}
@@ -381,7 +413,7 @@ public final class RiftOverviewPage {
 		return y + CHARM_ROW + 1;
 	}
 
-	private static int questContentHeight(List<RiftSnapshot.QuestRegion> quests) {
+	private int questContentHeight(List<RiftSnapshot.QuestRegion> quests) {
 		int h = 0;
 		boolean first = true;
 		for (RiftSnapshot.QuestRegion region : quests) {
@@ -393,7 +425,9 @@ public final class RiftOverviewPage {
 			}
 			first = false;
 			h += STAT_ROW;
-			h += region.lines().size() * STAT_ROW;
+			if (!this.collapsedRegions.contains(region.title())) {
+				h += region.lines().size() * STAT_ROW;
+			}
 		}
 		return h;
 	}

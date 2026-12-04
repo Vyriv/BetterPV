@@ -41,7 +41,8 @@ public final class GreenhousePage {
 		PvDraw.text(g, font, "Greenhouse", lx, ly, PvDraw.COLOR_MUTED);
 		ly += font.lineHeight + 3;
 		ly = GardenUi.statLine(g, font, "Analyzed", String.valueOf(analyzed), lx, ly, lw, COMPLETED_C) + 1;
-		ly = GardenUi.statLine(g, font, "Discovered", String.valueOf(Math.max(0, rows.size() - analyzed)), lx, ly, lw, GOLD) + 1;
+		ly = GardenUi.statLine(g, font, "Discovered", String.valueOf(rows.size()), lx, ly, lw, GOLD) + 1;
+		ly = GardenUi.statLine(g, font, "Not Analyzed", String.valueOf(rows.size() - analyzed), lx, ly, lw, GOLD) + 1;
 		ly = GardenUi.statLine(g, font, "Tracked", String.valueOf(rows.size()), lx, ly, lw, PvDraw.COLOR_TEXT) + 4;
 
 		boolean island = snap.islandLoaded();

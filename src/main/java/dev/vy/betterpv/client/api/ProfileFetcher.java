@@ -936,7 +936,7 @@ public final class ProfileFetcher {
 
 		CollectionSnapshot collections;
 		try {
-			collections = CollectionSnapshot.fromProfile(members, uuid, name);
+			collections = CollectionSnapshot.fromProfile(best, members, uuid, name);
 		} catch (RuntimeException exception) {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;

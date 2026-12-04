@@ -158,10 +158,30 @@ public final class BestiaryPage {
 		ly += font.lineHeight + 2;
 
 		if (progress != null) {
-			String counts = progress.familiesUnlocked() + "/" + progress.families().size()
-				+ " · Tiers " + FormatUtil.commas(progress.unlockedTiers())
-				+ "/" + FormatUtil.commas(progress.maxTiers());
+			String counts = "Tiers: " + tierPercent(progress.unlockedTiers(), progress.maxTiers())
+				+ " · Overall: " + tierPercent(this.snapshot.totalUnlockedTiers(), this.snapshot.totalMaxTiers());
 			PvDraw.text(g, font, counts, lx, ly, PvDraw.COLOR_MUTED);
+			ly += font.lineHeight + 2;
+			boolean unknown = progress.families().stream().anyMatch(family -> family.killsToMax() < 0);
+			long remaining = progress.families().stream().mapToLong(BestiarySnapshot.FamilyProgress::killsToMax).sum();
+			String maxed = "Families Maxed: " + progress.familiesMaxed() + "/" + progress.families().size();
+			PvDraw.text(g, font, maxed, lx, ly, PvDraw.COLOR_MUTED);
+			ly += font.lineHeight + 2;
+			PvDraw.text(g, font, "Kills to max: " + (unknown ? "Unknown" : FormatUtil.commas(remaining)),
+				lx, ly, PvDraw.COLOR_MUTED);
+			ly += font.lineHeight + 2;
+			String closest = "Closest to Next Tier";
+			PvDraw.text(g, font, closest, lx, ly, PvDraw.COLOR_ACCENT);
+			if (mouseX >= lx && mouseX < lx + font.width(closest) && mouseY >= ly && mouseY < ly + font.lineHeight) {
+				this.hoverTip = progress.families().stream()
+					.filter(family -> family.killsToNextTier() > 0)
+					.sorted(java.util.Comparator.comparingLong(BestiarySnapshot.FamilyProgress::killsToNextTier)
+						.thenComparing(family -> family.family().name()))
+					.limit(3)
+					.<Component>map(family -> Component.literal(family.family().name() + ": "
+						+ FormatUtil.commas(family.killsToNextTier()) + " kills"))
+					.toList();
+			}
 		} else {
 			PvDraw.text(g, font, "No bestiary data", lx, ly, PvDraw.COLOR_MUTED);
 		}
@@ -424,6 +444,10 @@ public final class BestiaryPage {
 		return DIST_HIGH;
 	}
 
+	private static String tierPercent(int unlocked, int maximum) {
+		return maximum > 0 ? FormatUtil.percent((double) unlocked / maximum) : "Unknown";
+	}
+
 	private List<Component> tooltipFor(BestiarySnapshot.FamilyProgress fam) {
 		List<Component> tip = new ArrayList<>();
 		tip.add(SkyBlockItemFactory.legacyLine("§a" + fam.family().name()));
@@ -534,21 +558,26 @@ public final class BestiaryPage {
 		if (cached != null) {
 			return cached;
 		}
-		ItemStack icon = ItemStack.EMPTY;
-		String texture = fam.family().textureValue();
-		if (texture != null && !texture.isBlank()) {
-			icon = SkyBlockItemFactory.texturedHead(texture);
-		}
-		if (icon.isEmpty() && fam.family().itemIcon() != null && !fam.family().itemIcon().isBlank()) {
-			String itemId = fam.family().itemIcon().toLowerCase(Locale.ROOT).replace(' ', '_');
-			icon = BuiltInRegistries.ITEM.getOptional(Identifier.withDefaultNamespace(itemId))
-				.map(ItemStack::new)
-				.orElse(ItemStack.EMPTY);
-		}
+		ItemStack icon = resolveFamilyIcon(fam.family());
 		if (icon.isEmpty()) {
 			icon = new ItemStack(Items.SPAWNER);
 		}
 		this.iconCache.put(id, icon);
+		return icon;
+	}
+
+	public static ItemStack resolveFamilyIcon(BestiaryData.Family family) {
+		ItemStack icon = ItemStack.EMPTY;
+		String texture = family.textureValue();
+		if (texture != null && !texture.isBlank()) {
+			icon = SkyBlockItemFactory.texturedHead(texture);
+		}
+		if (icon.isEmpty() && family.itemIcon() != null && !family.itemIcon().isBlank()) {
+			String itemId = family.itemIcon().toLowerCase(Locale.ROOT).replace(' ', '_');
+			icon = BuiltInRegistries.ITEM.getOptional(Identifier.withDefaultNamespace(itemId))
+				.map(ItemStack::new)
+				.orElse(ItemStack.EMPTY);
+		}
 		return icon;
 	}
 

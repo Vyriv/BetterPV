@@ -281,7 +281,7 @@ public final class RiftSnapshot {
 		);
 
 		InventoryDecoder.RiftInventories inv = InventoryDecoder.parseRiftUi(member);
-		List<QuestRegion> quests = parseQuestRegions(rift);
+		List<QuestRegion> quests = parseQuestRegions(rift, Leveling.obj(member.get("objectives")));
 
 		return new RiftSnapshot(
 			motes,
@@ -422,226 +422,79 @@ public final class RiftSnapshot {
 		return this.questRegions;
 	}
 
-	private static List<QuestRegion> parseQuestRegions(JsonObject rift) {
+	private static List<QuestRegion> parseQuestRegions(JsonObject rift, JsonObject objectives) {
 		if (rift == null) {
 			return List.of();
 		}
-		List<QuestRegion> out = new ArrayList<>();
-		addRegion(out, "Wyld Woods", wyldWoodsLines(Leveling.obj(rift.get("wyld_woods"))));
-		addRegion(out, "Dreadfarm", dreadfarmLines(Leveling.obj(rift.get("dreadfarm"))));
-		addRegion(out, "West Village", westVillageLines(Leveling.obj(rift.get("west_village"))));
-		addRegion(out, "Castle", castleLines(Leveling.obj(rift.get("castle"))));
-		addRegion(out, "Black Lagoon", blackLagoonLines(Leveling.obj(rift.get("black_lagoon"))));
-		addRegion(out, "Village Plaza", villagePlazaLines(Leveling.obj(rift.get("village_plaza"))));
-		addRegion(out, "Wizard Tower", wizardTowerLines(Leveling.obj(rift.get("wizard_tower"))));
-		return List.copyOf(out);
+		JsonObject woods = Leveling.obj(rift.get("wyld_woods"));
+		JsonObject village = Leveling.obj(rift.get("west_village"));
+		JsonObject kloon = child(village, "crazy_kloon");
+		JsonObject mirror = child(village, "mirrorverse");
+		JsonObject kat = child(village, "kat_house");
+		int vermin = intVal(kat, "bin_collected_mosquito") + intVal(kat, "bin_collected_silverfish")
+			+ intVal(kat, "bin_collected_spider");
+		int brothers = woods == null ? 0 : (int) stringList(woods.get("talked_threebrothers")).stream().distinct().count();
+		int terminals = kloon == null ? 0 : (int) stringList(kloon.get("hacked_terminals")).stream().distinct().count();
+		int rooms = mirror == null ? 0 : (int) stringList(mirror.get("visited_rooms")).stream().distinct().count();
+
+		return List.of(
+			new QuestRegion("Wyld Woods", List.of(
+				guideQuest(objectives, "rift_bughunter", "Help out Bughunter", "Bring Bughunter 8 Bottled Odonata"),
+				guideQuest(objectives, "rift_inverted_sirius", "Help Inverted Sirius", "Deliver the Stability Elixir"),
+				guideQuest(objectives, "rift_jacquelle", "Talk to Sad Jacquelle", "Receive Montezuma"),
+				guideQuest(objectives, "rift_threebrothers", "Talk to the Threebrothers",
+					(brothers > 0 ? brothers + "/3 spoken to. " : "") + "Buy the Wyld Sword"),
+				guideQuest(objectives, "rift_porhtal", "Talk to Porhtal", "Speak to Porhtal about fast travel")
+			)),
+			new QuestRegion("Black Lagoon", List.of(
+				guideQuest(objectives, "rift_deadgehog_helmet", "Slay Deadgehogs", "Craft the Not-Dead-Gehog Mask"),
+				guideQuest(objectives, "rift_defeat_leech_supreme", "Defeat the Leech Supreme", "Defeat the boss in Leeches Lair")
+			)),
+			new QuestRegion("West Village", List.of(
+				guideQuest(objectives, "rift_unhinged_kloon", "Hacking for dummies",
+					(terminals > 0 ? terminals + "/8 hacked. " : "") + "Obtain the Defective Monitor"),
+				guideQuest(objectives, "rift_complete_okron", "Ward against the fireball", "Collect glyphs and cast wards"),
+				guideQuest(objectives, "rift_complete_mirrorverse", "Complete the Mirrorverse",
+					(rooms > 0 ? rooms + "/7 visited. " : "") + "Complete all seven rooms"),
+				guideQuest(objectives, "rift_disinfestor", "Cleanup the Infested House",
+					(vermin > 0 ? FormatUtil.commas(vermin) + " vermin deposited. " : "") + "Obtain Disinfestor Gloves")
+			)),
+			new QuestRegion("Dreadfarm", List.of(
+				guideQuest(objectives, "rift_shania", "Harvest for Shania", "Craft and wear Chicken Leggs")
+			)),
+			new QuestRegion("Village Plaza", List.of(
+				guideQuest(objectives, "rift_barry", "Barry, Premier Leader of SkyBlock", "Address the protesters' requests"),
+				guideQuest(objectives, "rift_bid_shen", "Shen Auctions", "Make a bid in Barrier Street"),
+				guideQuest(objectives, "rift_detective", "Reverse-Murder Investigation", "Help Detective Amog investigate the planned murder"),
+				guideQuest(objectives, "rift_seraphine", "Seraphine's Horrible Face", "Give Seraphine the Anti-Morph Potion")
+			)),
+			new QuestRegion("Living Cave", List.of(
+				guideQuest(objectives, "rift_cave_1_craft_pickaxe", "Craft Self-Recursive Pickaxe", "Craft the pickaxe with Nullified Metal"),
+				guideQuest(objectives, "rift_cave_3_max_suit", "Max out your suit", "Fully upgrade the Living Metal Suit")
+			)),
+			new QuestRegion("Stillgore Chateau", List.of(
+				guideQuest(objectives, "rift_obtain_healing_melon", "Obtain Healing Melon", "Craft a Healing Melon with Vampiric Melons")
+			)),
+			new QuestRegion("Mountaintop", List.of(
+				guideQuest(objectives, "rift_mountain_unlock_timite", "Unlock Timite Collection", "Unlock the Timite Collection"),
+				guideQuest(objectives, "rift_mountain_wizardman_trials", "Wizardman Trials", "Finish the trials and obtain the Wizardman armor set"),
+				guideQuest(objectives, "rift_mountain_close_breach", "Close the Breach", "Close the Breach with enough Rift Time")
+			))
+		);
 	}
 
-	private static void addRegion(List<QuestRegion> out, String title, List<QuestLine> lines) {
-		if (lines == null || lines.isEmpty()) {
-			return;
-		}
-		out.add(new QuestRegion(title, lines));
+	private static JsonObject child(JsonObject parent, String field) {
+		return parent == null ? null : Leveling.obj(parent.get(field));
 	}
 
-	private static List<QuestLine> wyldWoodsLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		int bug = intVal(obj, "bughunter_step");
-		if (bug > 0) {
-			// No published mapping for bughunter_step integers.
-			lines.add(new QuestLine("Argofay Bughunter", "In Progress"));
-		}
-		if (bool(obj, "sirius_completed_q_a") || bool(obj, "sirius_q_a_chain_done")) {
-			lines.add(new QuestLine("Inverted Sirius", bool(obj, "sirius_claimed_doubloon") ? "Claimed" : "Complete"));
-		} else if (bool(obj, "sirius_started_q_a")) {
-			lines.add(new QuestLine("Inverted Sirius", "In Progress"));
-		}
-		int brothers = stringList(obj.get("talked_threebrothers")).size();
-		if (brothers > 0) {
-			// Size alone is not an explicit completion flag; keep the count.
-			lines.add(new QuestLine("Argofay Threebrothers", brothers + "/3 talked"));
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> dreadfarmLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		int shania = intVal(obj, "shania_stage");
-		if (shania > 0) {
-			// No published mapping for shania_stage integers (wand / harvest / reward stages).
-			lines.add(new QuestLine("Harvest for Shania", "In Progress"));
-		}
-		int feeder = countEntries(obj.get("caducous_feeder_uses"));
-		if (feeder > 0) {
-			lines.add(new QuestLine("Caducous Feeder", feeder == 1 ? "1 use" : feeder + " uses"));
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> westVillageLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		JsonObject kloon = Leveling.obj(obj.get("crazy_kloon"));
-		if (kloon != null) {
-			if (bool(kloon, "quest_complete")) {
-				lines.add(new QuestLine("Unhinged Kloon", "Complete"));
-			} else {
-				int terminals = stringList(kloon.get("hacked_terminals")).size();
-				if (terminals > 0) {
-					lines.add(new QuestLine("Unhinged Kloon", terminals + "/8 terminals"));
-				} else if (bool(kloon, "talked")) {
-					lines.add(new QuestLine("Unhinged Kloon", "In Progress"));
-				}
-			}
-		}
-		JsonObject glyphs = Leveling.obj(obj.get("glyphs"));
-		if (glyphs != null) {
-			if (bool(glyphs, "completed")) {
-				lines.add(new QuestLine("Sorcerer Okron", "Complete"));
-			} else {
-				int current = intVal(glyphs, "current_glyph");
-				if (current > 0) {
-					lines.add(new QuestLine("Sorcerer Okron", "Glyph " + current));
-				} else if (bool(glyphs, "claimed_wand")) {
-					lines.add(new QuestLine("Sorcerer Okron", "Wand claimed"));
-				}
-			}
-		}
-		JsonObject kat = Leveling.obj(obj.get("kat_house"));
-		if (kat != null) {
-			int bins = intVal(kat, "bin_collected_mosquito")
-				+ intVal(kat, "bin_collected_silverfish")
-				+ intVal(kat, "bin_collected_spider");
-			if (bins > 0) {
-				// Bin count alone is not an explicit completion boolean.
-				lines.add(new QuestLine("Kat's Vermin Bins", bins + "/3 filled"));
-			}
-		}
-		JsonObject mirror = Leveling.obj(obj.get("mirrorverse"));
-		if (mirror != null) {
-			if (bool(mirror, "claimed_reward")) {
-				lines.add(new QuestLine("Mirrorverse", "Reward claimed"));
-			} else {
-				int rooms = stringList(mirror.get("visited_rooms")).size();
-				if (rooms > 0) {
-					lines.add(new QuestLine("Mirrorverse", rooms + "/7 rooms"));
-				}
-			}
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> castleLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		int fairy = intVal(obj, "fairy_step");
-		if (fairy > 0) {
-			// No published mapping for fairy_step integers.
-			lines.add(new QuestLine("Castle Fairy", "In Progress"));
-		}
-		if (bool(obj, "unlocked_pathway_skip")) {
-			lines.add(new QuestLine("Pathway Skip", "Unlocked"));
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> blackLagoonLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		if (bool(obj, "delivered_science_paper")) {
-			lines.add(new QuestLine("Dr. Hibble", "Complete"));
-		} else if (bool(obj, "received_science_paper")) {
-			lines.add(new QuestLine("Dr. Hibble", "Paper received"));
-		} else if (bool(obj, "talked_to_edwin")) {
-			lines.add(new QuestLine("Dr. Hibble", "Talked to Edwin"));
-		} else if (intVal(obj, "completed_step") > 0) {
-			// completed_step integers are undocumented; avoid raw Step N.
-			lines.add(new QuestLine("Dr. Hibble", "In Progress"));
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> villagePlazaLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		JsonObject murder = Leveling.obj(obj.get("murder"));
-		if (murder != null) {
-			int step = intVal(murder, "step_index");
-			if (step > 0) {
-				// murder.step_index integers are undocumented.
-				lines.add(new QuestLine("Reverse-Murder", "In Progress"));
-			}
-		}
-		JsonObject cowboy = Leveling.obj(obj.get("cowboy"));
-		if (cowboy != null) {
-			int stage = intVal(cowboy, "stage");
-			int hay = intVal(cowboy, "hay_eaten");
-			String rabbit = str(cowboy.get("rabbit_name"));
-			if (stage > 0 || hay > 0 || !rabbit.isBlank()) {
-				if (!rabbit.isBlank()) {
-					lines.add(new QuestLine("Cowboy Nick", "Rabbit named"));
-				} else if (hay > 0) {
-					lines.add(new QuestLine("Cowboy Nick", FormatUtil.commas(hay) + " hay eaten"));
-				} else {
-					// cowboy.stage integers are undocumented.
-					lines.add(new QuestLine("Cowboy Nick", "In Progress"));
-				}
-			}
-		}
-		JsonObject seraphine = Leveling.obj(obj.get("seraphine"));
-		if (seraphine != null) {
-			int step = intVal(seraphine, "step_index");
-			if (step > 0) {
-				// seraphine.step_index integers are undocumented.
-				lines.add(new QuestLine("Seraphine's Face", "In Progress"));
-			}
-		}
-		return lines;
-	}
-
-	private static List<QuestLine> wizardTowerLines(JsonObject obj) {
-		if (obj == null) {
-			return List.of();
-		}
-		List<QuestLine> lines = new ArrayList<>();
-		int step = intVal(obj, "wizard_quest_step");
-		int crumbs = intVal(obj, "crumbs_laid_out");
-		if (step > 0 || crumbs > 0) {
-			if (crumbs > 0) {
-				lines.add(new QuestLine("Wizard's Quest", crumbs + " crumbs laid"));
-			} else {
-				// wizard_quest_step integers are undocumented.
-				lines.add(new QuestLine("Wizard's Quest", "In Progress"));
-			}
-		}
-		return lines;
-	}
-
-	private static int countEntries(JsonElement el) {
-		if (el == null || el.isJsonNull()) {
-			return 0;
-		}
-		if (el.isJsonArray()) {
-			return el.getAsJsonArray().size();
-		}
-		if (el.isJsonObject()) {
-			return el.getAsJsonObject().size();
-		}
-		return 0;
+	private static QuestLine guideQuest(JsonObject objectives, String id, String name, String description) {
+		JsonObject objective = child(objectives, id);
+		String status = switch (objective == null ? "" : str(objective.get("status"))) {
+			case "COMPLETE" -> "Complete";
+			case "ACTIVE" -> "Incomplete";
+			default -> "Unknown";
+		};
+		return new QuestLine(name, status + " · " + description);
 	}
 
 	private static List<Timecharm> parseTimecharms(JsonElement element) {

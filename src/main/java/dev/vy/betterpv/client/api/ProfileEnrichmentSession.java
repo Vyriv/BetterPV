@@ -387,7 +387,7 @@ final class ProfileEnrichmentSession {
 	private void runCollections() {
 		CollectionSnapshot collections;
 		try {
-			collections = CollectionSnapshot.fromProfile(this.members, this.uuid, this.name);
+			collections = CollectionSnapshot.fromProfile(this.best, this.members, this.uuid, this.name);
 		} catch (RuntimeException exception) {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;

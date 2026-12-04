@@ -122,16 +122,10 @@ public final class RiftUi {
 
 	private static int questValueColor(String value) {
 		String lower = value.toLowerCase(java.util.Locale.ROOT);
-		if (lower.equals("claimed")
-			|| lower.equals("complete")
-			|| lower.equals("unlocked")
-			|| lower.equals("reward claimed")
-			|| lower.startsWith("3/3")
-			|| lower.startsWith("7/7")
-			|| lower.startsWith("8/8")) {
+		if (lower.equals("complete")) {
 			return OBTAINED;
 		}
-		if (lower.equals("started") || lower.equals("wand claimed")) {
+		if (lower.equals("incomplete")) {
 			return PvDraw.COLOR_GOLD;
 		}
 		return PvDraw.COLOR_TEXT;

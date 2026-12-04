@@ -105,11 +105,13 @@ public final class AbiphonePage {
 		int lw = w - PAD * 2;
 
 		PvDraw.text(g, font, "Abiphone", lx, ly, PvDraw.COLOR_MUTED);
-		PvDraw.textRight(g, font,
-			snapshot.abiphoneActive() + " / " + AbiphoneNpcs.TOTAL_CONTACTS,
-			lx + lw, ly, PvDraw.COLOR_ACCENT);
 		ly += font.lineHeight + 4;
 		ly = sectionSeparator(g, font, x, ly, w);
+		int total = AbiphoneNpcs.TOTAL_CONTACTS;
+		ly = statLine(g, font, "Contacts Discovered", snapshot.abiphoneContacts().size() + "/" + total,
+			lx, ly, lw, PvDraw.COLOR_ACCENT);
+		ly = statLine(g, font, "Active Contacts", snapshot.abiphoneActive() + "/" + total,
+			lx, ly, lw, PvDraw.COLOR_ACCENT);
 
 		if (!snapshot.abiphoneRingtone().isBlank()) {
 			ly = statLine(g, font, "Ringtone", prettyRingtone(snapshot.abiphoneRingtone()),
@@ -123,7 +125,7 @@ public final class AbiphonePage {
 			ly = statLine(g, font, "Operator chip", "Repaired " + snapshot.operatorChipRepaired(),
 				lx, ly, lw, PvDraw.COLOR_ACCENT);
 		}
-		ly = statLine(g, font, "Quests done",
+		ly = statLine(g, font, "Quests Done",
 			snapshot.abiphoneQuestsDone() + "/" + AbiphoneNpcs.TOTAL_CONTACTS,
 			lx, ly, lw, ENABLED);
 		if (snapshot.abiphoneDndCount() > 0) {

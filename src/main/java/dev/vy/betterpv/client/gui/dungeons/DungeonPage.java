@@ -820,8 +820,8 @@ public final class DungeonPage {
 	static List<PvTooltip.Line> floorStatsTip(String title, DungeonSnapshot.FloorEntry floor) {
 		List<PvTooltip.Line> lines = new ArrayList<>();
 		lines.add(PvTooltip.Line.bold(title, PvDraw.COLOR_GOLD));
-		lines.add(statLine("Tier Completions", FormatUtil.commas(floor.completions()), COLOR_COMPLETIONS));
-		lines.add(statLine("Milestone Completions", FormatUtil.commas(floor.milestoneCompletions()), COLOR_COMPLETIONS));
+		lines.add(statLine("Runs Completed", FormatUtil.commas(floor.completions()), COLOR_COMPLETIONS));
+		lines.add(statLine("Runs With Milestone", FormatUtil.commas(floor.milestoneCompletions()), COLOR_COMPLETIONS));
 		lines.add(statLine("Mobs Killed", FormatUtil.shortXp(floor.mobsKilled()), COLOR_MOBS));
 		lines.add(statLine(
 			"Best Score",

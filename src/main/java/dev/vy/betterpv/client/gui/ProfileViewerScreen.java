@@ -122,6 +122,7 @@ public final class ProfileViewerScreen extends Screen {
 	private String profileId;
 	private String preferredProfileId;
 	private UUID playerUuid;
+	private EditBox museumSearch;
 	private EditBox inventorySearch;
 	private String inventorySearchQuery = "";
 	private List<IconButtonBar.Entry> topTabEntries;
@@ -196,6 +197,16 @@ public final class ProfileViewerScreen extends Screen {
 		});
 		this.inventorySearch.setVisible(false);
 		this.addWidget(this.inventorySearch);
+
+		this.museumSearch = new EditBox(this.font, 0, 0, 90, 15, Component.literal("Search museum"));
+		this.museumSearch.setMaxLength(64);
+		this.museumSearch.setBordered(false);
+		this.museumSearch.setTextColor(PvDraw.COLOR_TEXT);
+		this.museumSearch.setTextColorUneditable(PvDraw.COLOR_MUTED);
+		this.museumSearch.setResponder(this.museumPage::setSearchQuery);
+		this.museumPage.setSearchQuery("");
+		this.museumSearch.setVisible(false);
+		this.addWidget(this.museumSearch);
 
 		this.playerSearch = new EditBox(
 			this.font,
@@ -527,6 +538,9 @@ public final class ProfileViewerScreen extends Screen {
 		}
 
 		PvDraw.panel(graphics, panelX, panelY, panelW, panelH);
+		if (!this.dataReady || this.tab != PvTab.MUSEUM) {
+			InventorySplitLayout.hideInventorySearch(this.museumSearch);
+		}
 		if (!this.dataReady) {
 			InventorySplitLayout.hideInventorySearch(this.inventorySearch);
 			hidePlayerSearch();
@@ -932,7 +946,7 @@ public final class ProfileViewerScreen extends Screen {
 				prepareStandardBody();
 				this.museumPage.setSort(this.museumSort);
 				this.dataLoader.ensureMuseum(false);
-				this.museumPage.render(g, this.font, x, y, w, h, mouseX, mouseY, this.width, this.height);
+				this.museumPage.render(g, this.font, x, y, w, h, mouseX, mouseY, this.width, this.height, this.museumSearch);
 			}
 			case EVENTS -> {
 				prepareStandardBody();
@@ -1039,6 +1053,14 @@ public final class ProfileViewerScreen extends Screen {
 			if (!this.playerSearch.isFocused()) {
 				this.setFocused(this.playerSearch);
 			}
+			return true;
+		}
+		if (uiInteractive() && this.tab == PvTab.MUSEUM && this.museumPage.clickSearch(mx, my)) {
+			this.socialsMenu.close();
+			this.searchHistory.close();
+			this.profileSelector.closeMenu();
+			super.mouseClicked(virtualClick(click), doubled);
+			this.setFocused(this.museumSearch);
 			return true;
 		}
 		if (this.socialsMenu.isOpen() && this.socialsMenu.mouseClicked(mx, my, click.button())) {
@@ -1273,7 +1295,7 @@ public final class ProfileViewerScreen extends Screen {
 			}
 			boolean typingInvSearch = this.inventorySearch != null
 				&& this.inventorySearch.isVisible()
-				&& this.inventorySearch.isFocused();
+				&& this.inventorySearch.isFocused() || museumSearchFocused();
 			boolean typingPlayerSearch = this.playerSearch != null
 				&& this.playerSearch.isVisible()
 				&& this.playerSearch.isFocused();
@@ -1331,10 +1353,15 @@ public final class ProfileViewerScreen extends Screen {
 		return super.keyPressed(event);
 	}
 
+	private boolean museumSearchFocused() {
+		return this.tab == PvTab.MUSEUM && this.museumSearch != null
+			&& this.museumSearch.isVisible() && this.museumSearch.isFocused();
+	}
+
 	@Override
 	public boolean charTyped(CharacterEvent event) {
 		if (event != null) {
-			boolean typingSearch = (this.inventorySearch != null
+			boolean typingSearch = museumSearchFocused() || (this.inventorySearch != null
 				&& this.inventorySearch.isVisible()
 				&& this.inventorySearch.isFocused())
 				|| (this.playerSearch != null

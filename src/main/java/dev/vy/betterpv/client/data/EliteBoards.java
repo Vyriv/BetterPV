@@ -17,6 +17,7 @@ public final class EliteBoards {
 		COLLECTION(0xFF55FF55),
 		MILESTONE(0xFF00AA00),
 		SKILL(0xFF55FFFF),
+		BESTIARY(0xFF55FF55),
 		DUNGEONS(0xFFFF5555),
 		SLAYER(0xFFFF55FF),
 		PESTS(0xFF00AAAA),
@@ -72,7 +73,7 @@ public final class EliteBoards {
 		general("networth-liquid", Category.NETWORTH, "gold_block", "Networth");
 		general("networth-functional-liquid", Category.NETWORTH, "gold_block", "Networth");
 		general("bestiary", Category.GENERAL, "book", "Milestone");
-		general("fairy-souls", Category.GENERAL, FALLBACK_ITEM, "Fairy Souls");
+		general("fairy-souls", Category.GENERAL, "ghast_tear", "Fairy Souls");
 		general("magical-power", Category.GENERAL, "nether_star", "Magical Power");
 
 		crop("cactus", "CACTUS");
@@ -89,7 +90,7 @@ public final class EliteBoards {
 		crop("moonflower", "MOONFLOWER");
 		crop("wildrose", "WILD_ROSE");
 
-		general("pests", Category.PESTS, FALLBACK_ITEM, "Kills");
+		general("pests", Category.PESTS, "spider_eye", "Kills");
 		pest("mite", "MITE");
 		pest("cricket", "CRICKET");
 		pest("moth", "MOTH");
@@ -226,8 +227,10 @@ public final class EliteBoards {
 
 	/** Board metadata for an Elite leaderboard id (interval suffixes ignored), classifying unknown ids by title. */
 	public static Board of(String id, String title) {
-		Board known = BOARDS.get(baseId(id));
-		return known != null ? known : infer(title);
+		String base = baseId(id);
+		Board known = BOARDS.get(base);
+		return known != null ? known : base.startsWith("bestiary-")
+			? new Board(Category.BESTIARY, "", "", FALLBACK_ITEM, "Kills") : infer(title);
 	}
 
 	/** Whether {@code id} is one of the boards mapped explicitly (not classified from its title). */
@@ -276,7 +279,7 @@ public final class EliteBoards {
 
 	/** Pest head from the NEU repo ({@code PEST_<NAME>_MONSTER}). */
 	private static void pest(String id, String neuName) {
-		BOARDS.put(id, new Board(Category.PESTS, "", "PEST_" + neuName + "_MONSTER", FALLBACK_ITEM, "Kills"));
+		BOARDS.put(id, new Board(Category.PESTS, "", "PEST_" + neuName + "_MONSTER", "spider_eye", "Kills"));
 	}
 
 	private static void skill(String id, String item) {

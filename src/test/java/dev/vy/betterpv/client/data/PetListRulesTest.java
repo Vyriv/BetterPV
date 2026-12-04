@@ -15,6 +15,19 @@ public final class PetListRulesTest {
 	}
 
 	@Test
+	public void completionCountsUniqueSpeciesAndUsesEachPetsCap() {
+		var dragon = new PetSnapshot.Entry("GOLDEN_DRAGON", "Golden Dragon", "LEGENDARY", 4,
+			"GOLDEN_DRAGON;4", 100, 200, 0, 0, 0, 0, 0, false, "", 0, "", "dragon", 0);
+		var wolf = new PetSnapshot.Entry("WOLF", "Wolf", "LEGENDARY", 4,
+			"WOLF;4", 100, 100, 0, 0, 0, 0, 0, false, "", 0, "", "maxed", 0);
+		var completion = PetListRules.completion(
+			List.of(pet("WOLF", 1, 2, "a"), wolf, dragon, pet("DROPLET_WISP", 1, 2, "b"),
+				pet("FROST_WISP", 2, 2, "c"), pet("BINGO", 1, 2, "d")),
+			List.of("WOLF", "GOLDEN_DRAGON", "DROPLET_WISP", "FROST_WISP", "TIGER", "BINGO"));
+		assertEquals(new PetListRules.Completion(3, 1, 4), completion);
+	}
+
+	@Test
 	public void hidesBingoPet() {
 		List<PetSnapshot.Entry> out = PetListRules.visibleOwned(List.of(pet("BINGO", 4, 10, "a"), pet("WOLF", 4, 5, "b")));
 		assertEquals(1, out.size());

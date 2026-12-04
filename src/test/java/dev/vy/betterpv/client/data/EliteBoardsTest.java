@@ -87,7 +87,7 @@ public final class EliteBoardsTest {
 		}
 		EliteBoards.Board total = EliteBoards.of("pests", "Pest Kills");
 		assertFalse(total.hasSkyBlockIcon());
-		assertEquals(EliteBoards.FALLBACK_ITEM, total.vanillaItem());
+		assertEquals("spider_eye", total.vanillaItem());
 		for (EliteBoards.Board board : EliteBoards.all().values()) {
 			assertFalse(board.vanillaItem().equals("silverfish_spawn_egg"));
 		}
@@ -144,5 +144,14 @@ public final class EliteBoardsTest {
 		assertEquals(EliteBoards.Category.GENERAL, unknown.category());
 		assertEquals("Value", unknown.valueLabel());
 		assertEquals("Value", EliteBoards.of(null, null).valueLabel());
+	}
+
+	@Test
+	public void bestiaryFamilyBoardsUseKillMetricAndBestiaryColour() {
+		EliteBoards.Board blaze = EliteBoards.of("bestiary-smoldering-blaze", "Smoldering Blaze Kills");
+		assertEquals(EliteBoards.Category.BESTIARY, blaze.category());
+		assertEquals("Kills", blaze.valueLabel());
+		assertEquals(blaze, EliteBoards.of("bestiary-smoldering-blaze-monthly", "Smoldering Blaze Kills"));
+		assertEquals(0xFF55FF55, blaze.category().color());
 	}
 }

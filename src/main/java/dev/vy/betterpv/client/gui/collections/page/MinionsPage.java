@@ -24,7 +24,7 @@ import net.minecraft.world.item.Items;
 
 import static dev.vy.betterpv.client.gui.collections.CollectionsUi.*;
 
-/** Minions grid (grouped by category) or cheapest-next list, plus a tier checklist with upgrade costs. */
+/** Minions grid, upgrade popup and tier checklist with upgrade costs. */
 public final class MinionsPage {
 	private static final long COST_RETRY_MS = 2_000L;
 
@@ -38,6 +38,13 @@ public final class MinionsPage {
 	private int tierListTop;
 	private int tierListH;
 	private boolean cheapestMode;
+	private int popupX;
+	private int popupY;
+	private int popupW;
+	private int popupH;
+	private int popupTop;
+	private int popupScroll;
+	private int popupMaxScroll;
 	private int toggleX;
 	private int toggleY;
 	private int toggleW;
@@ -49,7 +56,9 @@ public final class MinionsPage {
 	private boolean costsFinal;
 	private long costsAt;
 	private final Map<String, List<MinionCosts.TierCost>> missingById = new HashMap<>();
-	private List<MinionCosts.MissingTier> cheapest = List.of();
+	private record UpgradePlan(String minionId, MinionCosts.TierCost cost,
+		List<MinionCosts.TierCost> prerequisites, MinionCosts.TierCost total) {}
+	private List<UpgradePlan> cheapest = List.of();
 	private Map<MinionCosts.Category, List<Integer>> groups = Map.of();
 
 	public void reset(CollectionSnapshot snapshot) {
@@ -57,6 +66,7 @@ public final class MinionsPage {
 		this.minionScroll = 0;
 		this.tierScroll = 0;
 		this.costsFor = null;
+		this.cheapestMode = false;
 		this.hoverTip = List.of();
 	}
 
@@ -86,7 +96,11 @@ public final class MinionsPage {
 	public boolean mouseClicked(double mx, double my) {
 		if (mx >= this.toggleX && mx < this.toggleX + this.toggleW && my >= this.toggleY && my < this.toggleY + this.toggleH) {
 			this.cheapestMode = !this.cheapestMode;
-			this.minionScroll = 0;
+			this.popupScroll = 0;
+			return true;
+		}
+		if (this.cheapestMode && !insidePopup(mx, my)) {
+			this.cheapestMode = false;
 			return true;
 		}
 		for (SlotHit hit : this.minionHits) {
@@ -100,6 +114,13 @@ public final class MinionsPage {
 	}
 
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+		if (this.cheapestMode) {
+			// While open, consume scrolling so the grid underneath stays in place.
+			if (insidePopup(mouseX, mouseY)) {
+				CollectionsUi.scrollBy(scrollY, this.popupScroll, this.popupMaxScroll, 18, v -> this.popupScroll = v);
+			}
+			return true;
+		}
 		int step = SLOT + SLOT_GAP;
 		if (mouseY >= this.minionTop && mouseY < this.minionTop + this.minionH) {
 			return CollectionsUi.scrollBy(scrollY, this.minionScroll, this.minionMaxScroll, step, v -> this.minionScroll = v);
@@ -108,6 +129,16 @@ public final class MinionsPage {
 			return CollectionsUi.scrollBy(scrollY, this.tierScroll, this.tierMaxScroll, 12, v -> this.tierScroll = v);
 		}
 		return false;
+	}
+
+	private boolean insidePopup(double mx, double my) {
+		return mx >= this.popupX && mx < this.popupX + this.popupW
+			&& my >= this.popupY && my < this.popupY + this.popupH;
+	}
+
+	private static String slotProgress(CollectionSnapshot.MinionSlots slots) {
+		return slots.nextThreshold() == 0 ? "Craft slots maxed"
+			: "Next slot: " + (slots.slots() + 1) + " · " + slots.remaining() + " crafts needed";
 	}
 
 	/** Recipes, prices and collection categories load async; recompute until all three are in. */
@@ -128,7 +159,34 @@ public final class MinionsPage {
 			this.missingById.put(minion.id(), MinionCosts.missingTiers(minion));
 		}
 		this.groups = byCategory;
-		this.cheapest = MinionCosts.cheapestNext(minions);
+		List<UpgradePlan> upgrades = new ArrayList<>();
+		for (CollectionSnapshot.MinionEntry minion : minions) {
+			List<MinionCosts.TierCost> prerequisites = new ArrayList<>();
+			int previousTier = 0;
+			for (MinionCosts.TierCost step : this.missingById.get(minion.id())) {
+				int tier = step.tier();
+				if (tier != previousTier + 1) {
+					prerequisites.clear();
+				}
+				previousTier = tier;
+				var materials = new java.util.LinkedHashSet<>(step.unpriced());
+				double coins = step.coins();
+				boolean unavailable = step.noRecipe();
+				for (MinionCosts.TierCost prior : prerequisites) {
+					coins += prior.coins();
+					materials.addAll(prior.unpriced());
+					unavailable |= prior.noRecipe();
+				}
+				var total = new MinionCosts.TierCost(tier, coins, List.copyOf(materials), unavailable);
+				upgrades.add(new UpgradePlan(minion.id(), step, List.copyOf(prerequisites), total));
+				prerequisites.add(step);
+			}
+		}
+		this.cheapest = upgrades.stream().sorted(java.util.Comparator
+			.comparingInt((UpgradePlan plan) -> plan.total().noRecipe() ? 2 : plan.total().complete() ? 0 : 1)
+			.thenComparingDouble(plan -> plan.total().coins())
+			.thenComparing(UpgradePlan::minionId)
+			.thenComparingInt(plan -> plan.cost().tier())).toList();
 	}
 
 	private void renderMinions(
@@ -151,7 +209,10 @@ public final class MinionsPage {
 
 		List<CollectionSnapshot.MinionEntry> minions = snapshot.minions();
 		PvDraw.text(g, font, Component.translatable("betterpv.collections.minions").getString(), x + PAD, y + PAD, PvDraw.COLOR_TEXT);
-		this.minionTop = y + PAD + font.lineHeight + 4;
+		var slots = snapshot.minionSlots();
+		PvDraw.text(g, font, "Minion slots: " + slots.slots() + " · " + slotProgress(slots),
+			x + PAD, y + PAD + font.lineHeight + 3, PvDraw.COLOR_ACCENT);
+		this.minionTop = y + PAD + 2 * font.lineHeight + 7;
 		this.minionH = Math.max(20, y + h - PAD - this.minionTop);
 
 		if (minions.isEmpty()) {
@@ -180,13 +241,23 @@ public final class MinionsPage {
 
 		int listX = x + PAD;
 		int listW = leftW - PAD * 2;
-		if (this.cheapestMode) {
-			renderCheapest(snapshot, g, font, listX, listW, mouseX, mouseY);
-		} else {
-			renderGrid(minions, g, font, listX, listW, mouseX, mouseY);
-		}
-
+		renderGrid(minions, g, font, listX, listW, mouseX, mouseY);
 		drawMinionDetail(g, font, minions.get(this.selectedMinion), rightX, y, rightW, h, mouseX, mouseY);
+		if (this.cheapestMode) {
+			this.minionHits.clear();
+			this.hoverTip = List.of();
+			this.popupW = Math.min(238, w - PAD * 2);
+			this.popupH = Math.max(52, Math.min(140, y + h - PAD - this.minionTop));
+			this.popupX = x + (w - this.popupW) / 2;
+			this.popupY = this.minionTop;
+			this.popupTop = this.popupY + PAD + 2 * (font.lineHeight + 3);
+			PvDraw.fill(g, this.popupX, this.popupY, this.popupW, this.popupH, 0xFF171721);
+			g.outline(this.popupX, this.popupY, this.popupW, this.popupH, PvDraw.COLOR_ACCENT);
+			PvDraw.text(g, font, toggle, this.popupX + PAD, this.popupY + PAD, PvDraw.COLOR_TEXT);
+			PvDraw.text(g, font, slots.uniqueCrafts() + " unique crafts · " + slotProgress(slots),
+				this.popupX + PAD, this.popupY + PAD + font.lineHeight + 3, PvDraw.COLOR_ACCENT);
+			renderCheapest(snapshot, g, font, this.popupX + PAD, this.popupW - PAD * 2, mouseX, mouseY);
+		}
 	}
 
 	private void renderGrid(
@@ -274,12 +345,13 @@ public final class MinionsPage {
 		int mouseY
 	) {
 		List<CollectionSnapshot.MinionEntry> minions = snapshot.minions();
+		int viewHeight = Math.max(0, this.popupY + this.popupH - PAD - this.popupTop);
 		if (this.cheapest.isEmpty()) {
-			this.minionMaxScroll = 0;
+			this.popupMaxScroll = 0;
 			PvDraw.textCentered(
 				g, font,
 				Component.translatable("betterpv.collections.minions_all_crafted").getString(),
-				listX + listW / 2, this.minionTop + this.minionH / 2 - font.lineHeight / 2, PvDraw.COLOR_MUTED
+				listX + listW / 2, this.popupTop + viewHeight / 2 - font.lineHeight / 2, PvDraw.COLOR_MUTED
 			);
 			return;
 		}
@@ -288,14 +360,14 @@ public final class MinionsPage {
 			indexById.put(minions.get(i).id(), i);
 		}
 		int rowH = Math.max(ITEM_ICON, font.lineHeight) + 2;
-		this.minionMaxScroll = Math.max(0, this.cheapest.size() * rowH - this.minionH);
-		this.minionScroll = Math.max(0, Math.min(this.minionScroll, this.minionMaxScroll));
-		boolean inList = mouseY >= this.minionTop && mouseY < this.minionTop + this.minionH;
+		this.popupMaxScroll = Math.max(0, this.cheapest.size() * rowH - viewHeight);
+		this.popupScroll = Math.max(0, Math.min(this.popupScroll, this.popupMaxScroll));
+		boolean inList = mouseY >= this.popupTop && mouseY < this.popupTop + viewHeight;
 
-		g.enableScissor(listX, this.minionTop, listX + listW, this.minionTop + this.minionH);
-		int rowY = this.minionTop - this.minionScroll;
-		for (MinionCosts.MissingTier row : this.cheapest) {
-			if (rowY + rowH >= this.minionTop && rowY <= this.minionTop + this.minionH) {
+		g.enableScissor(listX, this.popupTop, listX + listW, this.popupTop + viewHeight);
+		int rowY = this.popupTop - this.popupScroll;
+		for (UpgradePlan row : this.cheapest) {
+			if (rowY + rowH >= this.popupTop && rowY <= this.popupTop + viewHeight) {
 				Integer index = indexById.get(row.minionId());
 				boolean selected = index != null && index == this.selectedMinion;
 				boolean hover = inList && mouseX >= listX && mouseX < listX + listW && mouseY >= rowY && mouseY < rowY + rowH;
@@ -305,9 +377,9 @@ public final class MinionsPage {
 				PvDraw.IconTextAlign align = PvDraw.IconTextAlign.of(rowY, rowH, ITEM_ICON, font.lineHeight);
 				String tierId = row.minionId() + "_" + row.cost().tier();
 				CollectionsUi.drawIcon(g, tierId, listX + 1, align.iconY());
-				String cost = costText(row.cost());
+				String cost = costText(row.total());
 				int costW = font.width(cost);
-				PvDraw.textRight(g, font, cost, listX + listW - 2, align.textY(), costColor(row.cost()));
+				PvDraw.textRight(g, font, cost, listX + listW - 2, align.textY(), costColor(row.total()));
 				int nameX = listX + ITEM_ICON + 5;
 				PvDraw.text(g, font, CollectionsUi.trim(font, tierName(row.minionId(), row.cost().tier()), listX + listW - 2 - costW - 6 - nameX),
 					nameX, align.textY(), PvDraw.COLOR_TEXT);
@@ -315,7 +387,16 @@ public final class MinionsPage {
 					this.minionHits.add(new SlotHit(listX, rowY, listW, rowH, index));
 				}
 				if (hover) {
-					this.hoverTip = tierTip(row.minionId(), row.cost());
+					var tip = new ArrayList<>(tierTip(row.minionId(), row.cost()));
+					for (MinionCosts.TierCost prior : row.prerequisites()) {
+						tip.add(PvTooltip.Line.row("Prerequisite tier " + prior.tier(), PvDraw.COLOR_MUTED,
+							costText(prior), costColor(prior)));
+					}
+					if (!row.prerequisites().isEmpty()) {
+						tip.add(PvTooltip.Line.row("Total with prerequisites", PvDraw.COLOR_MUTED,
+							costText(row.total()), costColor(row.total())));
+					}
+					this.hoverTip = tip;
 				}
 			}
 			rowY += rowH;

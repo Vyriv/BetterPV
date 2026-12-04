@@ -21,6 +21,8 @@ public class BestiaryProgressTest {
 		assertEquals(4, p.tier());
 		assertEquals(4, p.tiersMax());
 		assertEquals(4321L, p.kills());
+		assertEquals(0L, p.killsToMax());
+		assertEquals(-1L, p.killsToNextTier());
 	}
 
 	@Test
@@ -31,5 +33,7 @@ public class BestiaryProgressTest {
 		assertEquals(5L, p.intoTier());
 		assertEquals(25L, p.nextNeed());
 		assertEquals(30L, p.kills());
+		assertEquals(70L, p.killsToMax());
+		assertEquals(20L, p.killsToNextTier());
 	}
 }

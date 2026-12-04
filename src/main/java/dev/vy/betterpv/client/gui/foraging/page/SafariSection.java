@@ -280,7 +280,10 @@ final class SafariSection {
 	private int drawSparkling(
 		GuiGraphicsExtractor g, Font font, ForagingSnapshot.SafariInfo safari, int x, int y, int w, List<HoverZone> zones
 	) {
-		List<String> found = safari.sparklingDiscovered();
+		List<String> found = new ArrayList<>(safari.sparklingDiscovered().stream()
+			.filter(id -> !critterKey(id).isBlank())
+			.collect(java.util.stream.Collectors.toMap(SafariSection::critterKey, id -> id,
+				(first, second) -> first, java.util.LinkedHashMap::new)).values());
 		List<PvTooltip.Line> tip = new ArrayList<>();
 		tip.add(PvTooltip.Line.title("Sparkling Critters", SPARKLING));
 		tip.add(PvTooltip.Line.divider());
@@ -292,11 +295,15 @@ final class SafariSection {
 				tip.add(PvTooltip.Line.of(ForagingUi.pretty(id), SPARKLING));
 			}
 		}
-		String value = FormatUtil.commas(found.size()) + " / " + FormatUtil.commas(safari.sparklingCaptured());
-		PvDraw.text(g, font, "Sparkling", x, y, PvDraw.COLOR_MUTED);
-		PvDraw.textRight(g, font, value, x + w, y, found.isEmpty() ? PvDraw.COLOR_MUTED : SPARKLING);
-		zones.add(HoverZone.of(x, y, w, STAT_ROW, tip));
-		return y + STAT_ROW + 1;
+		String value = FormatUtil.commas(found.size()) + "/37 discovered · "
+			+ FormatUtil.commas(safari.sparklingCaptured()) + " total";
+		String label = "Sparkling";
+		int valueY = font.width(label) + font.width(value) + 5 > w ? y + STAT_ROW : y;
+		PvDraw.text(g, font, label, x, y, PvDraw.COLOR_MUTED);
+		PvDraw.textRight(g, font, value, x + w, valueY, found.isEmpty() ? PvDraw.COLOR_MUTED : SPARKLING);
+		int next = valueY + STAT_ROW + 1;
+		zones.add(HoverZone.of(x, y, w, next - y, tip));
+		return next;
 	}
 
 	/** One row: {@code Tickets  basic/economy/premium/first_class}, each count in its tier colour. */

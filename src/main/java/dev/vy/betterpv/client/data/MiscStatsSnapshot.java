@@ -270,7 +270,6 @@ public final class MiscStatsSnapshot {
 
 		List<CommunityUpgrade> upgrades = parseCommunity(profileRoot);
 		List<Section> extras = new ArrayList<>();
-		addSection(extras, "rift_combat", "Rift Combat", Leveling.obj(stats == null ? null : stats.get("rift")));
 
 		return new MiscStatsSnapshot(
 			kills,

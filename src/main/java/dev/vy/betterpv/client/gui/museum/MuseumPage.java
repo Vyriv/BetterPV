@@ -45,7 +45,6 @@ public final class MuseumPage {
 	private static final int DISABLED = 0xFF555555;
 	private static final int SCROLL_STEP = (SLOT + SLOT_GAP) * 3;
 	private static final int LIST_SCROLL_STEP = LIST_ICON + LIST_ROW_GAP + 2;
-	private static final ItemStack MISSING_ICON = new ItemStack(Items.DYE.gray());
 
 	public enum LoadState {
 		IDLE,
@@ -79,6 +78,8 @@ public final class MuseumPage {
 
 	private LoadState state = LoadState.IDLE;
 	private String error = "";
+	private String refreshNotice = "";
+	private long refreshNoticeUntilMs;
 	private JsonObject museumMember = new JsonObject();
 	private MuseumSort sort = MuseumSort.ALL;
 
@@ -90,6 +91,30 @@ public final class MuseumPage {
 	private double donatedValue;
 	private int donatedCount;
 	private int totalCount;
+	private String searchQuery = "";
+	private List<Slot> visibleSlots = List.of();
+	private List<CheapRow> visibleCheapest = List.of();
+
+	public void setSearchQuery(String query) {
+		this.searchQuery = query.strip().toLowerCase(java.util.Locale.ROOT);
+		this.gridScroll = 0;
+		this.listScroll = 0;
+		updateSearchResults();
+	}
+
+	private void updateSearchResults() {
+		this.visibleSlots = this.searchQuery.isEmpty() ? this.slots : this.slots.stream()
+			.filter(slot -> matchesSearch(MuseumCatalog.displayName(slot.donationId())))
+			.toList();
+		this.visibleCheapest = this.searchQuery.isEmpty() ? this.cheapest : this.cheapest.stream()
+			.filter(row -> matchesSearch(row.name()))
+			.toList();
+		this.iconByIndex.clear();
+	}
+
+	private boolean matchesSearch(String name) {
+		return name.toLowerCase(java.util.Locale.ROOT).contains(this.searchQuery);
+	}
 	/** {@code null} when museum member has no {@code appraisal} field. */
 	private Boolean appraisal;
 	private boolean cacheDirty = true;
@@ -119,6 +144,10 @@ public final class MuseumPage {
 	private int refreshHitY;
 	private int refreshHitW;
 	private int refreshHitH;
+	private int searchHitX;
+	private int searchHitY;
+	private int searchHitW;
+	private int searchHitH;
 
 	private String hoverKey = "";
 	private List<Component> hoverTip = List.of();
@@ -144,6 +173,7 @@ public final class MuseumPage {
 	public void applyLoading() {
 		this.state = LoadState.LOADING;
 		this.error = "";
+		this.refreshNotice = "";
 		this.appraisal = null;
 		this.cacheDirty = true;
 	}
@@ -151,6 +181,7 @@ public final class MuseumPage {
 	public void applyError(String message) {
 		this.state = LoadState.ERROR;
 		this.error = message == null || message.isBlank() ? "Museum unavailable" : message;
+		this.refreshNotice = "";
 		this.museumMember = new JsonObject();
 		this.appraisal = null;
 		this.cacheDirty = true;
@@ -164,6 +195,7 @@ public final class MuseumPage {
 		}
 		this.state = LoadState.READY;
 		this.error = "";
+		this.refreshNotice = "";
 		this.museumMember = next;
 		this.appraisal = readAppraisal(next);
 		this.gridScroll = 0;
@@ -174,6 +206,7 @@ public final class MuseumPage {
 	public void reset() {
 		this.state = LoadState.IDLE;
 		this.error = "";
+		this.refreshNotice = "";
 		this.museumMember = new JsonObject();
 		this.appraisal = null;
 		this.gridScroll = 0;
@@ -196,6 +229,16 @@ public final class MuseumPage {
 			&& my >= this.refreshHitY && my < this.refreshHitY + this.refreshHitH
 			&& this.refreshHitW > 0
 			&& this.state != LoadState.LOADING;
+	}
+
+	public boolean clickSearch(double mx, double my) {
+		return this.searchHitW > 0 && mx >= this.searchHitX && mx < this.searchHitX + this.searchHitW
+			&& my >= this.searchHitY && my < this.searchHitY + this.searchHitH;
+	}
+
+	public void showRefreshCooldown(long remainingMs) {
+		this.refreshNotice = "Refresh ready in " + FormatUtil.prettySpan(remainingMs);
+		this.refreshNoticeUntilMs = System.currentTimeMillis() + 4_000L;
 	}
 
 	/** Scroll left grid or right missing list depending on cursor position. */
@@ -237,7 +280,8 @@ public final class MuseumPage {
 		int mx,
 		int my,
 		int screenW,
-		int screenH
+		int screenH,
+		net.minecraft.client.gui.components.EditBox search
 	) {
 		ensureCache();
 
@@ -258,7 +302,7 @@ public final class MuseumPage {
 		PvDraw.innerPanel(g, x, y, leftW, h);
 		PvDraw.innerPanel(g, rx, y, rightW, h);
 
-		String nextHover = drawLeft(g, font, x, y, leftW, h, mx, my);
+		String nextHover = drawLeft(g, font, x, y, leftW, h, mx, my, search);
 		String rightHover = drawRight(g, font, rx, y, rightW, h, mx, my);
 		if (rightHover != null && !rightHover.isBlank()) {
 			nextHover = rightHover;
@@ -280,7 +324,7 @@ public final class MuseumPage {
 		}
 	}
 
-	private String drawLeft(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mx, int my) {
+	private String drawLeft(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mx, int my, net.minecraft.client.gui.components.EditBox search) {
 		int lx = x + PAD;
 		int ly = y + PAD;
 		int lw = w - PAD * 2;
@@ -288,11 +332,11 @@ public final class MuseumPage {
 
 		PvDraw.text(g, font, "Museum", lx, ly, PvDraw.COLOR_MUTED);
 		boolean refreshEnabled = this.state != LoadState.LOADING;
-		String refreshLabel = refreshEnabled ? "Refresh" : "Loading...";
-		int btnW = Math.max(56, font.width(refreshLabel) + 10);
-		int btnH = font.lineHeight + 6;
+		String refreshLabel = refreshEnabled ? "\u21BB" : "...";
+		int btnW = 20;
+		int btnH = 20;
 		int btnX = lx + lw - btnW;
-		int btnY = ly - 1;
+		int btnY = ly - 2;
 		this.refreshHitX = btnX;
 		this.refreshHitY = btnY;
 		this.refreshHitW = btnW;
@@ -301,10 +345,35 @@ public final class MuseumPage {
 		PvDraw.fill(g, btnX, btnY, btnW, btnH, ITEM_SLOT_BG);
 		g.outline(btnX, btnY, btnW, btnH,
 			hoverRefresh && refreshEnabled ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER);
-		PvDraw.textCentered(g, font, refreshLabel, btnX + btnW / 2, PvDraw.centeredTextY(font, btnY, btnH),
-			refreshEnabled ? ENABLED : DISABLED);
+		float iconScale = refreshEnabled ? 1.5F : 1.0F;
+		PvDraw.textScaled(g, font, refreshLabel,
+			btnX + Math.round((btnW - font.width(refreshLabel) * iconScale) / 2),
+			btnY + Math.round((btnH - font.lineHeight * iconScale) / 2),
+			refreshEnabled ? ENABLED : DISABLED, iconScale);
 
-		ly += font.lineHeight + 6;
+		int searchWidth = Math.max(35, Math.min(95, lw - font.width("Museum") - btnW - 14));
+		this.searchHitX = btnX - searchWidth - 4;
+		this.searchHitY = btnY;
+		this.searchHitW = searchWidth;
+		this.searchHitH = btnH;
+		PvDraw.fill(g, this.searchHitX, btnY, searchWidth, btnH, ITEM_SLOT_BG);
+		g.outline(this.searchHitX, btnY, searchWidth, btnH,
+			search.isFocused() ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER);
+		search.setX(this.searchHitX + 4);
+		search.setY(PvDraw.centeredTextY(font, btnY, btnH));
+		search.setWidth(Math.max(20, searchWidth - 8));
+		search.setHeight(font.lineHeight);
+		search.setVisible(true);
+		search.extractWidgetRenderState(g, mx, my, 0);
+		if (searchWidth >= font.width("Search") + 8 && search.getValue().isEmpty() && !search.isFocused()) {
+			PvDraw.text(g, font, "Search", search.getX(), search.getY(), PvDraw.COLOR_MUTED);
+		}
+
+		ly += btnH + 2;
+		if (!this.refreshNotice.isEmpty() && System.currentTimeMillis() < this.refreshNoticeUntilMs) {
+			PvDraw.text(g, font, this.refreshNotice, lx, ly, PvDraw.COLOR_MUTED);
+			ly += font.lineHeight + 2;
+		}
 
 		if (this.state == LoadState.LOADING) {
 			PvDraw.textCentered(g, font, "Loading museum...",
@@ -324,15 +393,15 @@ public final class MuseumPage {
 			this.gridMaxScroll = 0;
 			return null;
 		}
-		if (this.slots.isEmpty()) {
-			PvDraw.textCentered(g, font, HypixelItemsCache.allItems().isEmpty() ? "Loading item data..." : "No museum slots",
+		if (this.visibleSlots.isEmpty()) {
+			PvDraw.textCentered(g, font, HypixelItemsCache.allItems().isEmpty() ? "Loading item data..." : this.searchQuery.isEmpty() ? "No museum slots" : "No matching items",
 				x + w / 2, y + h / 2 - font.lineHeight / 2, PvDraw.COLOR_MUTED);
 			this.gridMaxScroll = 0;
 			return null;
 		}
 
 		int cols = Math.max(1, (lw + SLOT_GAP) / (SLOT + SLOT_GAP));
-		int rows = (this.slots.size() + cols - 1) / cols;
+		int rows = (this.visibleSlots.size() + cols - 1) / cols;
 		int contentH = rows * (SLOT + SLOT_GAP) - SLOT_GAP;
 		this.gridX = x;
 		this.gridY = ly;
@@ -345,12 +414,12 @@ public final class MuseumPage {
 		int firstRow = Math.max(0, this.gridScroll / rowPitch);
 		int lastRow = Math.min(rows - 1, (this.gridScroll + this.gridH) / rowPitch + 1);
 		int firstIndex = firstRow * cols;
-		int lastIndex = Math.min(this.slots.size() - 1, (lastRow + 1) * cols - 1);
+		int lastIndex = Math.min(this.visibleSlots.size() - 1, (lastRow + 1) * cols - 1);
 
 		String hoveredKey = null;
 		g.enableScissor(lx, this.gridY, lx + lw, this.gridY + this.gridH);
 		for (int i = firstIndex; i <= lastIndex; i++) {
-			Slot slot = this.slots.get(i);
+			Slot slot = this.visibleSlots.get(i);
 			int col = i % cols;
 			int row = i / cols;
 			int bx = lx + col * rowPitch;
@@ -391,10 +460,14 @@ public final class MuseumPage {
 		int bottom = y + h - PAD;
 
 		String type = this.sort.label().getString();
-		String count = FormatUtil.commas(this.donatedCount) + "/" + FormatUtil.commas(this.totalCount);
+		String count = FormatUtil.commas(this.donatedCount) + "/" + FormatUtil.commas(this.totalCount)
+			+ (this.totalCount > 0 ? " · " + FormatUtil.percent((double) this.donatedCount / this.totalCount) : "");
 		int countColor = this.donatedCount >= this.totalCount && this.totalCount > 0
 			? ENABLED : PvDraw.COLOR_GOLD;
 		PvDraw.text(g, font, type, lx, ly, PvDraw.COLOR_TEXT);
+		if (font.width(type) + font.width(count) + 4 > lw) {
+			ly += font.lineHeight + 2;
+		}
 		PvDraw.text(g, font, count, lx + lw - font.width(count), ly, countColor);
 		ly += font.lineHeight + 3;
 
@@ -435,7 +508,7 @@ public final class MuseumPage {
 		this.listW = lw;
 		this.listH = Math.max(0, bottom - ly);
 
-		if (this.cheapest.isEmpty()) {
+		if (this.visibleCheapest.isEmpty()) {
 			this.listMaxScroll = 0;
 			PvDraw.text(g, font, this.donatedCount >= this.totalCount && this.totalCount > 0
 				? "Complete" : "None", lx, ly, PvDraw.COLOR_MUTED);
@@ -443,14 +516,14 @@ public final class MuseumPage {
 		}
 
 		int rowH = Math.max(LIST_ICON, font.lineHeight) + LIST_ROW_GAP;
-		int contentH = this.cheapest.size() * rowH;
+		int contentH = this.visibleCheapest.size() * rowH;
 		this.listMaxScroll = Math.max(0, contentH - this.listH);
 		this.listScroll = Math.min(this.listScroll, this.listMaxScroll);
 
 		String hoveredKey = null;
 		g.enableScissor(lx, this.listY, lx + lw, this.listY + this.listH);
-		for (int i = 0; i < this.cheapest.size(); i++) {
-			CheapRow row = this.cheapest.get(i);
+		for (int i = 0; i < this.visibleCheapest.size(); i++) {
+			CheapRow row = this.visibleCheapest.get(i);
 			int by = this.listY + i * rowH - this.listScroll;
 			if (by + rowH < this.listY || by > this.listY + this.listH) {
 				continue;
@@ -492,6 +565,7 @@ public final class MuseumPage {
 			this.donatedValue = 0;
 			this.donatedCount = 0;
 			this.totalCount = 0;
+			updateSearchResults();
 			this.cacheDirty = false;
 			return;
 		}
@@ -554,6 +628,7 @@ public final class MuseumPage {
 		this.costToMax = cost;
 		this.donatedValue = owned;
 		this.cheapest = List.copyOf(cheap);
+		updateSearchResults();
 
 		List<String> warm = new ArrayList<>(built.size() + cheap.size());
 		for (Slot slot : built) {
@@ -575,7 +650,7 @@ public final class MuseumPage {
 		}
 		ItemStack icon = SkyBlockItemFactory.iconStack(row.iconId());
 		if (icon.isEmpty()) {
-			icon = MISSING_ICON;
+			icon = new ItemStack(Items.DYE.gray());
 		}
 		// Paper+item_model is normal until the pack texture resolves - keep retrying.
 		if (!isWeakIcon(icon) || SkyBlockIconRenderer.hasKnownIcon(row.iconId())) {
@@ -688,8 +763,9 @@ public final class MuseumPage {
 			return cached;
 		}
 		if (slot.missing()) {
-			this.iconByIndex.put(index, MISSING_ICON);
-			return MISSING_ICON;
+			ItemStack missingIcon = new ItemStack(Items.DYE.gray());
+			this.iconByIndex.put(index, missingIcon);
+			return missingIcon;
 		}
 		ItemStack icon;
 		String iconId = resolveIconId(slot);

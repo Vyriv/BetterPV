@@ -19,6 +19,7 @@ public final class BestiarySnapshot {
 		private final long intoTier;
 		private final long nextNeed;
 		private final boolean maxed;
+		private final long maxTierKills;
 
 		public FamilyProgress(
 			BestiaryData.Family def,
@@ -28,7 +29,7 @@ public final class BestiarySnapshot {
 			int tiersMax,
 			long intoTier,
 			long nextNeed,
-			boolean maxed
+			boolean maxed, long maxTierKills
 		) {
 			this.def = def;
 			this.kills = kills;
@@ -38,6 +39,7 @@ public final class BestiarySnapshot {
 			this.intoTier = Math.max(0L, intoTier);
 			this.nextNeed = Math.max(0L, nextNeed);
 			this.maxed = maxed;
+			this.maxTierKills = maxTierKills;
 		}
 
 		public BestiaryData.Family family() {
@@ -66,6 +68,15 @@ public final class BestiarySnapshot {
 
 		public long nextNeed() {
 			return this.nextNeed;
+		}
+
+		public long killsToMax() {
+			return this.maxTierKills <= 0 ? -1 : Math.max(0, this.maxTierKills - this.kills);
+		}
+
+		public long killsToNextTier() {
+			return this.maxed || this.tiersMax <= 0 || this.nextNeed <= 0
+				? -1 : Math.max(0, this.nextNeed - this.intoTier);
 		}
 
 		public boolean maxed() {
@@ -259,7 +270,7 @@ public final class BestiarySnapshot {
 			into = Math.max(0L, tierKills - prev);
 			next = Math.max(0L, nextThresh - prev);
 		}
-		return new FamilyProgress(fam, killSum, deathSum, tier, tiersMax, into, next, maxed);
+		return new FamilyProgress(fam, killSum, deathSum, tier, tiersMax, into, next, maxed, tiersMax == 0 ? 0 : ladder.get(tiersMax - 1));
 	}
 
 	/** Highest ladder index whose cumulative threshold is within the family kill cap. */

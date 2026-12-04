@@ -105,6 +105,32 @@ public final class CollectionSnapshot {
 	private final List<Member> members;
 	private final String viewedUuid;
 	private final List<MinionEntry> minions;
+	private MinionSlots minionSlots = MinionSlots.fromCrafts(0, 0);
+
+	public record MinionSlots(int slots, int uniqueCrafts, int nextThreshold) {
+		private static final int[] THRESHOLDS = {
+			5, 15, 30, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300, 350, 400, 450, 500, 550, 600, 650, 700
+		};
+
+		static MinionSlots fromCrafts(int crafts, int communitySlots) {
+			int slots = 5 + communitySlots;
+			for (int threshold : THRESHOLDS) {
+				if (crafts < threshold) {
+					return new MinionSlots(slots, crafts, threshold);
+				}
+				slots++;
+			}
+			return new MinionSlots(slots, crafts, 0);
+		}
+
+		public int remaining() {
+			return Math.max(0, nextThreshold - uniqueCrafts);
+		}
+	}
+
+	public MinionSlots minionSlots() {
+		return this.minionSlots;
+	}
 	private final ConcurrentHashMap<String, String> nameOverrides = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, JsonObject> playerRanks = new ConcurrentHashMap<>();
 	private final AtomicBoolean ranksRequested = new AtomicBoolean();
@@ -257,6 +283,10 @@ public final class CollectionSnapshot {
 	}
 
 	public static CollectionSnapshot fromProfile(JsonObject members, UUID viewedUuid, String viewedName) {
+		return fromProfile(null, members, viewedUuid, viewedName);
+	}
+
+	public static CollectionSnapshot fromProfile(JsonObject profile, JsonObject members, UUID viewedUuid, String viewedName) {
 		HypixelCollectionsCache.awaitReady(8_000L);
 		List<HypixelCollectionsCache.Category> categories = withBossCategory(HypixelCollectionsCache.categories());
 		String viewed = HypixelApiClient.undashed(viewedUuid);
@@ -299,8 +329,31 @@ public final class CollectionSnapshot {
 		minionEntries.sort(Comparator.comparing(MinionEntry::displayName, String.CASE_INSENSITIVE_ORDER));
 
 		CollectionSnapshot snapshot = new CollectionSnapshot(categories, memberList, viewed, minionEntries);
+		int uniqueCrafts = coopCrafted.values().stream().mapToInt(Set::size).sum();
+		snapshot.minionSlots = MinionSlots.fromCrafts(uniqueCrafts, communityMinionSlots(profile));
 		snapshot.resolveNamesAsync();
 		return snapshot;
+	}
+
+	private static int communityMinionSlots(JsonObject profile) {
+		JsonObject upgrades = profile == null ? null : Leveling.obj(profile.get("community_upgrades"));
+		if (upgrades == null || !(upgrades.get("upgrade_states") instanceof JsonArray states)) {
+			return 0;
+		}
+		int slots = 0;
+		for (JsonElement element : states) {
+			JsonObject state = Leveling.obj(element);
+			if (state != null && state.get("upgrade") instanceof com.google.gson.JsonPrimitive upgrade
+				&& "minion_slots".equalsIgnoreCase(upgrade.getAsString())
+				&& state.get("claimed_by") instanceof com.google.gson.JsonPrimitive claimed
+				&& claimed.isString() && !claimed.getAsString().isBlank()) {
+				Float tier = Leveling.num(state.get("tier"));
+				if (tier != null) {
+					slots = Math.max(slots, Math.min(5, tier.intValue()));
+				}
+			}
+		}
+		return slots;
 	}
 
 	/** Coop ranks cost one Hypixel request per member, so they load only once Collections is shown. */

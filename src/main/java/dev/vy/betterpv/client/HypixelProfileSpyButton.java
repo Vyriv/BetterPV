@@ -26,7 +26,7 @@ import net.minecraft.world.item.Items;
  * empty for overlay purposes.
  */
 public final class HypixelProfileSpyButton {
-	private static final Pattern TITLE_PROFILE = Pattern.compile("^([A-Za-z0-9_]{3,16})'s Profile$");
+	private static final Pattern TITLE_PROFILE = Pattern.compile("^([A-Za-z0-9_]{3,16})(?:'s|(?<=[sS])') Profile$");
 	private static final int SLOT = 16;
 	private static final int SLOT_STEP = 18;
 	private static final int TOOLTIP_COLOR = 0xFFFFFF55;
@@ -137,7 +137,15 @@ public final class HypixelProfileSpyButton {
 		if (title == null) {
 			return null;
 		}
-		Matcher m = TITLE_PROFILE.matcher(title.getString().trim());
+		return playerNameFromTitle(title.getString());
+	}
+
+	// Hypixel may omit the possessive s when the username already ends in s.
+	static String playerNameFromTitle(String title) {
+		if (title == null) {
+			return null;
+		}
+		Matcher m = TITLE_PROFILE.matcher(title.trim());
 		if (!m.matches()) {
 			return null;
 		}

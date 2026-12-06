@@ -95,6 +95,18 @@ tasks.withType(Jar).configureEach {
 	from(rootProject.file("LICENSE")) {
 		into("META-INF")
 	}
+	from(rootProject.file("THIRD_PARTY_NOTICES.md")) {
+		into("META-INF")
+	}
+	from(rootProject.file("LICENSES/MPL-2.0.txt")) {
+		into("META-INF/LICENSES")
+	}
+	from(rootProject.file("LICENSES/MIT-meowdding.txt")) {
+		into("META-INF/LICENSES")
+	}
+	from(rootProject.file("LICENSES/MIT-NEU-REPO.txt")) {
+		into("META-INF/LICENSES")
+	}
 }
 
 tasks.register("buildAndCollect", Copy) {

@@ -26,3 +26,7 @@ tmp_heads/
 # Assets / Resources
 assets/minecraft/lang/
 .vscode/
+
+# Public licensing files must remain visible even with local Markdown excludes.
+!THIRD_PARTY_NOTICES.md
+!CONTRIBUTING.md

@@ -9,7 +9,7 @@ Use `/pv <player>` to open a profile.
 
 ## Licence
 
-BetterPV is source-available and [All Rights Reserved](LICENSE). Official releases are free to use and may be included in modpacks through authorised distribution platforms. Reusing BetterPV-owned material under the new licence requires Vyriv's explicit written permission; attribution alone is not permission. Earlier MPL-2.0 permissions and separate third-party licences remain valid. See [third-party notices](THIRD_PARTY_NOTICES.md) and [contribution guidance](CONTRIBUTING.md).
+BetterPV is source-available and [All Rights Reserved](LICENSE). Official releases are free to use and may be included in modpacks through authorised distribution platforms. Reusing BetterPV-owned material under the new licence requires Vyriv's explicit written permission; attribution alone is not permission. Earlier MPL-2.0 permissions and separate third-party licences remain valid. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Supported versions
 

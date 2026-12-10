@@ -28,11 +28,11 @@ import dev.vy.betterpv.client.data.RepoData;
 import dev.vy.betterpv.client.data.RiftSnapshot;
 import dev.vy.betterpv.client.dungeons.DungeonXpData;
 import dev.vy.betterpv.client.gui.ArmorStacks;
+import dev.vy.betterpv.client.gui.nav.PvTab;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NetworthBreakdown;
 import dev.vy.betterpv.client.networth.NetworthCalculator;
 import dev.vy.betterpv.client.networth.NetworthMode;
-import dev.vy.betterpv.client.price.HypixelItemsCache;
 import dev.vy.betterpv.client.price.ItemPricer;
 import dev.vy.betterpv.client.weight.WeightBreakdown;
 import dev.vy.betterpv.client.weight.WeightCalculator;
@@ -44,7 +44,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -57,7 +56,8 @@ import net.minecraft.world.item.ItemStack;
 public final class ProfileFetcher {
 	/** Match worker profiles cache TTL (5 minutes). */
 	private static final long CACHE_TTL_MS = 5L * 60L * 1000L;
-	private static final ConcurrentHashMap<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
+	private static final ProfileCache<LoadedProfile> CACHE = new ProfileCache<>(
+		java.time.Duration.ofMillis(CACHE_TTL_MS), 96, System::nanoTime);
 	private static final Pattern MINECRAFT_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
 	/** Post-core enrichment / profile-switch parsing (bounded; avoids parse-pool deadlock). */
 	private static final ExecutorService ENRICH_EXECUTOR = Executors.newFixedThreadPool(3, r -> {
@@ -67,7 +67,98 @@ public final class ProfileFetcher {
 	});
 	private static final Object ACTIVE_ENRICH_LOCK = new Object();
 	private static volatile ProfileEnrichmentSession activeEnrichment;
-	private static volatile dev.vy.betterpv.client.gui.nav.PvTab requestedTab;
+	private static ViewLoad activeView;
+	private static BetterPvSessionAuth.RequestScope cacheScope;
+	private static final InFlightRequestRegistry<CoreRequest, LoadedProfile> CORE_LOADS = new InFlightRequestRegistry<>();
+	private static final InFlightRequestRegistry<ProfileTarget, LoadedProfile> INITIAL_LOADS = new InFlightRequestRegistry<>();
+	private record ProfileTarget(BetterPvSessionAuth.RequestScope scope, UUID uuid, String profileId) {}
+
+	private record CoreRequest(BetterPvSessionAuth.RequestScope scope, UUID uuid, String profileId, JsonObject root) {
+		@Override public boolean equals(Object other) {
+			return other instanceof CoreRequest key && scope == key.scope && uuid.equals(key.uuid)
+				&& java.util.Objects.equals(profileId, key.profileId) && root == key.root;
+		}
+		@Override public int hashCode() {
+			return java.util.Objects.hash(scope, uuid, profileId, System.identityHashCode(root));
+		}
+	}
+
+	public static final class ViewLoad {
+		private final BetterPvSessionAuth.RequestScope scope = BetterPvSessionAuth.requestScope();
+		private final long startedNanos = System.nanoTime();
+		private final String correlation = UUID.randomUUID().toString();
+		private boolean closed;
+		private boolean visible;
+		private Runnable afterCore;
+		private PvTab tab;
+
+		private ViewLoad(PvTab tab) { this.tab = tab; }
+
+		public boolean isOpen() {
+			synchronized (ACTIVE_ENRICH_LOCK) {
+				return !closed && activeView == this && scope == BetterPvSessionAuth.requestScope();
+			}
+		}
+
+		public long startedNanos() { return startedNanos; }
+		public String correlation() { return correlation; }
+
+		public void showCore() {
+			synchronized (ACTIVE_ENRICH_LOCK) {
+				if (!isOpen()) return;
+				visible = true;
+				runAfterCore();
+			}
+		}
+
+		void afterCore(Runnable task) {
+			synchronized (ACTIVE_ENRICH_LOCK) {
+				if (!isOpen()) return;
+				afterCore = task;
+				runAfterCore();
+			}
+		}
+
+		private void runAfterCore() {
+			if (visible && afterCore != null) {
+				Runnable task = afterCore;
+				afterCore = null;
+				task.run();
+			}
+		}
+
+		public void close() {
+			synchronized (ACTIVE_ENRICH_LOCK) {
+				closed = true;
+				afterCore = null;
+				if (activeView == this) {
+					if (activeEnrichment != null) activeEnrichment.cancel();
+					activeEnrichment = null;
+					activeView = null;
+				}
+			}
+		}
+	}
+
+	public static ViewLoad beginView(PvTab tab) {
+		synchronized (ACTIVE_ENRICH_LOCK) {
+			if (activeView != null) activeView.close();
+			ViewLoad view = new ViewLoad(tab);
+			if (cacheScope != view.scope) {
+				CACHE.clear();
+				lastAuctionFutures = null;
+				cacheScope = view.scope;
+			}
+			activeView = view;
+			return view;
+		}
+	}
+
+	public static void disconnectView() {
+		synchronized (ACTIVE_ENRICH_LOCK) {
+			if (activeView != null) activeView.close();
+		}
+	}
 
 	private ProfileFetcher() {
 	}
@@ -198,28 +289,6 @@ public final class ProfileFetcher {
 		}
 	}
 
-	public static CompletableFuture<LoadedProfile> fetch(String playerName) {
-		return fetch(playerName, null, UUID.randomUUID().toString(), System.nanoTime());
-	}
-
-	/**
-	 * Loads the home/core profile first (enough for Home + dismiss loading egg), then publishes
-	 * a fully enriched profile through {@code onUpdate}. Fatal failures return {@code !ok()} and
-	 * never become a successful core load.
-	 */
-	public static CompletableFuture<LoadedProfile> fetch(String playerName, Consumer<LoadedProfile> onUpdate) {
-		return fetch(playerName, onUpdate, UUID.randomUUID().toString(), System.nanoTime());
-	}
-
-	public static CompletableFuture<LoadedProfile> fetch(
-		String playerName,
-		Consumer<LoadedProfile> onUpdate,
-		String correlationId,
-		long requestStartedNanos
-	) {
-		return fetch(playerName, null, onUpdate, correlationId, requestStartedNanos);
-	}
-
 	/**
 	 * {@code preferredProfileId} keeps a co-op member switch on the same SkyBlock profile instead of
 	 * the member's own selected one. Falls back to their selected profile if they aren't in it.
@@ -227,132 +296,82 @@ public final class ProfileFetcher {
 	public static CompletableFuture<LoadedProfile> fetch(
 		String playerName,
 		String preferredProfileId,
+		ViewLoad view,
 		Consumer<LoadedProfile> onUpdate,
 		String correlationId,
 		long requestStartedNanos
 	) {
-		RepoData.ensureLoaded();
-		DungeonXpData.ensureLoaded();
-		GardenData.ensureLoaded();
-		MiningHotmData.ensureLoaded();
 		long startedNanos = requestStartedNanos > 0L ? requestStartedNanos : System.nanoTime();
 		String correlation = normalizeCorrelationId(correlationId);
-		if (!HypixelApiClient.canFetch()) {
-			return CompletableFuture.completedFuture(new LoadedProfile(
-				ProfileSnapshot.loading(playerName),
-				DungeonSnapshot.empty(),
-				InventorySnapshot.empty(),
-				PetSnapshot.empty(),
-				AuctionSnapshot.empty(),
-				CollectionSnapshot.empty(),
-				GardenSnapshot.empty(),
-				MiningSnapshot.empty(),
-				ForagingSnapshot.empty(),
-				FishingSnapshot.empty(),
-				CrimsonSnapshot.empty(),
-				RiftSnapshot.empty(),
-				BestiarySnapshot.empty(),
-				EventsSnapshot.empty(),
-				MiscStatsSnapshot.empty(),
-				null,
-				null,
-				null,
-				List.of(),
-				WeightBreakdown.empty(dev.vy.betterpv.client.weight.WeightSystem.SENITHER),
-				WeightBreakdown.empty(dev.vy.betterpv.client.weight.WeightSystem.LILY),
-				NetworthBreakdown.empty("API unavailable"),
-				NetworthBreakdown.empty("API unavailable"),
-				NetworthBreakdown.empty("API unavailable"),
-				NetworthBreakdown.empty("API unavailable"),
-				emptyArmor(),
-				PlayerStatsSnapshot.empty(),
-				"API unavailable"
-			));
-		}
 		String cleaned = playerName == null ? "" : playerName.trim();
 		String preferred = preferredProfileId == null || preferredProfileId.isBlank() ? null : preferredProfileId;
 		LoadedProfile cached = getCached(nameKey(cleaned));
 		if (cached != null) {
 			BetterPV.LOGGER.info("Profile cache hit for {}", cleaned);
 			logStage(cleaned, "core_ready", startedNanos, correlation);
-			return cachedOnProfile(cached, preferred, onUpdate);
+			return cachedOnProfile(cached, preferred, view, onUpdate);
 		}
-		CompletableFuture<Optional<String>> authFut = BetterPvSessionAuth.bearerTokenAsync();
+		var authScope = view.scope;
 		HypixelApiClient.UuidName local = localUuid(cleaned);
-		CompletableFuture<Optional<HypixelApiClient.UuidName>> uuidFut = local != null
-			? CompletableFuture.completedFuture(Optional.of(local))
-			: HypixelApiClient.resolveUuid(cleaned);
-		return uuidFut.thenCompose(uuidOpt -> {
+		var uuidFut = local != null
+			? CompletableFuture.completedFuture(new HypixelApiClient.UuidResolution(Optional.of(local), false))
+			: HypixelApiClient.lookupUuid(cleaned, authScope);
+		return uuidFut.thenCompose(resolution -> {
+			if (!view.isOpen()) return CompletableFuture.completedFuture(fail(cleaned, "Profile load cancelled"));
 			logStage(cleaned, local != null ? "uuid_local" : "uuid", startedNanos, correlation);
-			if (uuidOpt.isEmpty()) {
-				return CompletableFuture.completedFuture(fail(cleaned, "Player not found"));
+			if (resolution.found().isEmpty()) {
+				String message = HypixelApiClient.reportAuthFailure(authScope, HypixelApiClient.uuidLookupPath(cleaned), startedNanos)
+					.orElse(resolution.unavailable() ? "Player lookup temporarily unavailable" : "Player not found");
+				return CompletableFuture.completedFuture(fail(cleaned, message));
 			}
-			HypixelApiClient.UuidName id = uuidOpt.get();
+			HypixelApiClient.UuidName id = resolution.found().get();
 			LoadedProfile byUuid = getCached(uuidKey(id.uuid()));
 			if (byUuid != null) {
+				synchronized (ACTIVE_ENRICH_LOCK) {
+					if (view.isOpen()) CACHE.putFrom(uuidKey(id.uuid()), nameKey(cleaned), byUuid, old -> old == byUuid);
+				}
 				BetterPV.LOGGER.info("Profile cache hit for {} ({})", id.name(), id.uuid());
-				putCache(nameKey(cleaned), byUuid);
-				putCache(nameKey(id.name()), byUuid);
 				logStage(cleaned, "core_ready", startedNanos, correlation);
-				return cachedOnProfile(byUuid, preferred, onUpdate);
+				return cachedOnProfile(byUuid, preferred, view, onUpdate);
 			}
-
-			return authFut
-				.thenCompose(ignored -> {
-					logStage(cleaned, "auth", startedNanos, correlation);
-					// The startup fetch fails before session auth; load item data alongside the profile.
-					HypixelItemsCache.requestIfEmpty();
-					return HypixelApiClient.skyblockProfiles(id.uuid(), correlation);
-				})
-				.thenCompose(profilesOpt -> {
+			LoadedProfile variant = preferred == null ? null : getCached(profileKey(id.uuid(), preferred));
+			if (variant != null) return cachedOnProfile(variant, preferred, view, onUpdate);
+			var load = INITIAL_LOADS.share(new ProfileTarget(authScope, id.uuid(), preferred), correlation,
+				() -> HypixelApiClient.loadSkyblockProfiles(id.uuid(), correlation, authScope)
+				.thenCompose(profilesResult -> {
 					logStage(cleaned, "profiles", startedNanos, correlation);
-					if (profilesOpt.isEmpty()) {
-						String authMessage = BetterPvSessionAuth.userFacingFailure()
-							.orElse("Profiles request failed");
-						BetterPvSessionAuth.notifyPlayerIfNeeded();
+					if (profilesResult.payload().isEmpty()) {
+						String authMessage = HypixelApiClient.reportAuthFailure(authScope,
+							HypixelApiClient.profilePath(id.uuid().toString().replace("-", "")), startedNanos)
+							.filter(message -> "Profiles request failed".equals(profilesResult.failure()))
+							.orElse(profilesResult.failure());
 						return CompletableFuture.completedFuture(fail(id.name(), authMessage));
 					}
-					JsonObject root = profilesOpt.get();
+					JsonObject root = profilesResult.payload().get();
 					logProfileShape(cleaned, root);
-					CompletableFuture<Optional<JsonObject>> electionFut =
-						HypixelApiClient.skyblockElection();
-					PlayerAuctionFutures auctionFuts = playerAuctionFutures(id.uuid());
-					CompletableFuture<Optional<JsonObject>> auctionFut = auctionFuts.auction();
-					CompletableFuture<Optional<JsonArray>> soldFut = auctionFuts.sold();
-					CompletableFuture<Optional<JsonArray>> bidsFut = auctionFuts.bids();
-
-					CompletableFuture<LoadedProfile> coreFuture = CompletableFuture.supplyAsync(
-						() -> ProfileHomeParser.parseHomeCore(id.name(), id.uuid(), root, preferred),
-						HypixelApiClient.parseExecutor()
-					);
-
-					coreFuture.thenAccept(core -> {
-						logStage(cleaned, "core_ready", startedNanos, correlation);
-						if (core != null && core.ok()) {
-							// Cache core immediately so a quick second /pv is warm for first paint.
-							putCache(uuidKey(id.uuid()), core);
-							putCache(nameKey(id.name()), core);
-							putCache(nameKey(cleaned), core);
-							startProgressiveEnrichment(
-								core,
-								nameKey(cleaned),
-								root,
-								electionFut,
-								auctionFut,
-								soldFut,
-								bidsFut,
-								onUpdate
-							);
-						}
-					});
-					return coreFuture;
-				});
+					return parseCore(authScope, id.name(), id.uuid(), root, preferred, correlation);
+				}));
+			return load.future().thenApply(core -> {
+				logStage(cleaned, "core_ready", startedNanos, correlation);
+				synchronized (ACTIVE_ENRICH_LOCK) {
+					if (!view.isOpen() || !core.ok()) return core;
+					putCache(profileKey(id.uuid(), core.profileId()), core);
+					if (preferred == null) {
+						putCache(uuidKey(id.uuid()), core);
+						putCache(nameKey(id.name()), core);
+						putCache(nameKey(cleaned), core);
+					}
+					view.afterCore(() -> startProgressiveEnrichment(view, core, nameKey(cleaned), onUpdate));
+				}
+				return core;
+			});
 		});
 	}
 
 	private static CompletableFuture<LoadedProfile> cachedOnProfile(
 		LoadedProfile cached,
 		String preferredProfileId,
+		ViewLoad view,
 		Consumer<LoadedProfile> onUpdate
 	) {
 		if (preferredProfileId == null
@@ -360,15 +379,30 @@ public final class ProfileFetcher {
 			|| cached.profilesRoot() == null
 			|| cached.snapshot() == null
 			|| cached.snapshot().playerUuid() == null) {
+			view.afterCore(() -> startProgressiveEnrichment(view, cached, null, onUpdate));
 			return CompletableFuture.completedFuture(cached);
 		}
 		return switchToProfile(
 			cached.snapshot().playerName(),
 			cached.snapshot().playerUuid(),
 			cached.profilesRoot(),
+			cached.profileId(),
 			preferredProfileId,
+			view,
 			onUpdate
 		);
+	}
+
+	private static CompletableFuture<LoadedProfile> parseCore(BetterPvSessionAuth.RequestScope scope, String name, UUID uuid, JsonObject root,
+		String preferred, String correlation) {
+		return CORE_LOADS.share(new CoreRequest(scope, uuid, preferred, root), correlation, () ->
+			CompletableFuture.supplyAsync(() -> {
+				RepoData.ensureLoaded();
+				DungeonXpData.ensureLoaded();
+				GardenData.ensureLoaded();
+				MiningHotmData.ensureLoaded();
+				return ProfileHomeParser.parseHomeCore(name, uuid, root, preferred);
+			}, HypixelApiClient.parseExecutor())).future();
 	}
 
 	// Skips the Mojang lookup when the client already knows the player. Tab entries are
@@ -447,30 +481,29 @@ public final class ProfileFetcher {
 	 * Prefer loading the clicked tab next while background enrichment is still running.
 	 */
 	public static void prioritizeTab(dev.vy.betterpv.client.gui.nav.PvTab tab) {
-		// The screen asks before its session exists, so remember it for the next session too.
-		requestedTab = tab;
-		ProfileEnrichmentSession session = activeEnrichment;
-		if (session != null) {
-			session.prioritize(tab);
-		}
-	}
-
-	static void clearActiveEnrichment(ProfileEnrichmentSession session) {
 		synchronized (ACTIVE_ENRICH_LOCK) {
-			if (activeEnrichment == session) {
-				activeEnrichment = null;
-			}
+			if (activeView != null) activeView.tab = tab;
+			if (activeEnrichment != null) activeEnrichment.prioritize(tab);
 		}
 	}
 
-	static void cacheEnriched(UUID uuid, String name, String cleanedNameKey, LoadedProfile loaded) {
-		if (loaded == null || !loaded.ok()) {
-			return;
-		}
-		putCache(uuidKey(uuid), loaded);
-		putCache(nameKey(name), loaded);
-		if (cleanedNameKey != null && !cleanedNameKey.isBlank()) {
-			CACHE.put(cleanedNameKey, new CacheEntry(loaded, System.currentTimeMillis() + CACHE_TTL_MS));
+	static boolean publishEnriched(ProfileEnrichmentSession session, String cleanedNameKey, LoadedProfile loaded, boolean complete) {
+		synchronized (ACTIVE_ENRICH_LOCK) {
+			if (activeEnrichment != session || activeView == null || !activeView.isOpen()) return false;
+			UUID uuid = loaded.snapshot().playerUuid();
+			String variant = profileKey(uuid, loaded.profileId());
+			if (complete) {
+				if (!session.finishIfDrained(loaded, () -> CACHE.markComplete(variant, loaded))) return false;
+				logStage(loaded.snapshot().playerName(), "enrichment_queue_drained", activeView.startedNanos, activeView.correlation);
+			} else {
+				java.util.function.Predicate<LoadedProfile> matches = previous -> previous.profilesRoot() == loaded.profilesRoot()
+					&& java.util.Objects.equals(previous.profileId(), loaded.profileId());
+				CACHE.update(variant, loaded, matches);
+				CACHE.update(uuidKey(uuid), loaded, matches);
+				CACHE.update(nameKey(loaded.snapshot().playerName()), loaded, matches);
+				if (cleanedNameKey != null) CACHE.update(cleanedNameKey, loaded, matches);
+			}
+			return true;
 		}
 	}
 
@@ -487,17 +520,6 @@ public final class ProfileFetcher {
 		return ProfileMuseumLookup.findMuseumMember(museumRoot, profileId, undashed);
 	}
 
-	static void scheduleNetworthRefreshPublic(
-		LoadedProfile base,
-		JsonObject member,
-		JsonObject profile,
-		JsonObject museumMember,
-		Map<String, List<InventoryDecoder.Stack>> inventoryCategories,
-		Consumer<LoadedProfile> onUpdate
-	) {
-		scheduleNetworthRefresh(base, member, profile, museumMember, inventoryCategories, onUpdate);
-	}
-
 	/**
 	 * Called after the Museum tab fetched museum data, so networth can include it
 	 * without /pv ever requesting museum itself.
@@ -506,47 +528,25 @@ public final class ProfileFetcher {
 		if (uuid == null || profileId == null || museumMember == null) {
 			return;
 		}
-		ProfileEnrichmentSession session = activeEnrichment;
-		if (session != null && session.matches(uuid, profileId) && session.requeueNetworth()) {
-			return;
-		}
-		LoadedProfile base = getCached(uuidKey(uuid));
-		if (base == null || !profileId.equals(base.profileId()) || base.profilesRoot() == null) {
-			return;
-		}
-		CompletableFuture.runAsync(() -> {
-			JsonObject root = base.profilesRoot();
-			JsonArray profiles = root.has("profiles") && root.get("profiles").isJsonArray()
-				? root.getAsJsonArray("profiles")
-				: null;
-			JsonObject profile = ProfileCoopIndex.pickProfile(profiles, profileId);
-			if (profile == null) {
-				return;
+		synchronized (ACTIVE_ENRICH_LOCK) {
+			ProfileEnrichmentSession session = activeEnrichment;
+			if (session != null && session.matches(uuid, profileId)) {
+				CACHE.markIncomplete(profileKey(uuid, profileId));
+				session.requeueNetworth();
 			}
-			JsonObject members = profile.has("members") && profile.get("members").isJsonObject()
-				? profile.getAsJsonObject("members")
-				: null;
-			JsonObject member = ProfileMuseumLookup.findMember(members, HypixelApiClient.undashed(uuid));
-			if (member == null) {
-				return;
-			}
-			Map<String, List<InventoryDecoder.Stack>> categories = InventoryDecoder.withSharedDecode(
-				() -> InventoryDecoder.parseCategories(member, museumMember)
-			);
-			scheduleNetworthRefresh(base, member, profile, museumMember, categories, null);
-		}, ENRICH_EXECUTOR);
+		}
 	}
 
 	private static void startProgressiveEnrichment(
+		ViewLoad view,
 		LoadedProfile core,
 		String cleanedNameKey,
-		JsonObject root,
-		CompletableFuture<Optional<JsonObject>> electionFut,
-		CompletableFuture<Optional<JsonObject>> auctionFut,
-		CompletableFuture<Optional<JsonArray>> soldFut,
-		CompletableFuture<Optional<JsonArray>> bidsFut,
 		Consumer<LoadedProfile> onUpdate
 	) {
+		JsonObject root = core.profilesRoot();
+		if (root == null || core.snapshot() == null || core.snapshot().playerUuid() == null) return;
+		UUID uuid = core.snapshot().playerUuid();
+		boolean complete = CACHE.complete(profileKey(uuid, core.profileId()), core);
 		JsonArray profiles = root.has("profiles") && root.get("profiles").isJsonArray()
 			? root.getAsJsonArray("profiles")
 			: null;
@@ -562,6 +562,9 @@ public final class ProfileFetcher {
 		if (member == null) {
 			return;
 		}
+		if (!complete) ProfileCoopIndex.warmCoopMemberNames(core.profiles(), undashed, core.snapshot().playerName(), null);
+		var auction = complete ? null : playerAuctionFutures(uuid);
+		if (!complete) ItemPricer.prefetchCatalogs(view.scope);
 		ProfileEnrichmentSession session = new ProfileEnrichmentSession(
 			core,
 			cleanedNameKey,
@@ -569,24 +572,19 @@ public final class ProfileFetcher {
 			best,
 			members,
 			member,
-			electionFut,
-			auctionFut,
-			soldFut,
-			bidsFut,
+			complete ? null : HypixelApiClient.skyblockElection(),
+			auction == null ? null : auction.auction(),
+			auction == null ? null : auction.sold(),
+			auction == null ? null : auction.bids(),
 			onUpdate,
-			ENRICH_EXECUTOR
+			ENRICH_EXECUTOR,
+			complete
 		);
-		synchronized (ACTIVE_ENRICH_LOCK) {
-			if (activeEnrichment != null) {
-				activeEnrichment.cancel();
-			}
-			activeEnrichment = session;
+		activeEnrichment = session;
+		if (!complete) {
+			session.prioritize(view.tab);
+			session.start();
 		}
-		dev.vy.betterpv.client.gui.nav.PvTab tab = requestedTab;
-		if (tab != null) {
-			session.prioritize(tab);
-		}
-		session.start();
 	}
 
 	/**
@@ -597,34 +595,32 @@ public final class ProfileFetcher {
 		String name,
 		UUID uuid,
 		JsonObject root,
+		String sourceProfileId,
 		String profileId,
+		ViewLoad view,
 		Consumer<LoadedProfile> onUpdate
 	) {
-		CompletableFuture<LoadedProfile> coreFuture = CompletableFuture.supplyAsync(
-			() -> ProfileHomeParser.parseHomeCore(name, uuid, root, profileId),
-			HypixelApiClient.parseExecutor()
-		);
-		coreFuture.thenAccept(core -> {
-			if (core == null || !core.ok()) {
-				return;
+		LoadedProfile cached = getCached(profileKey(uuid, profileId));
+		if (cached != null && cached.profilesRoot() == root) {
+			view.afterCore(() -> startProgressiveEnrichment(view, cached, null, onUpdate));
+			return CompletableFuture.completedFuture(cached);
+		}
+		return parseCore(view.scope, name, uuid, root, profileId, view.correlation).thenApply(core -> {
+			synchronized (ACTIVE_ENRICH_LOCK) {
+				if (!view.isOpen() || !core.ok()) return core;
+				// A parsed variant inherits the age of the source snapshot.
+				String key = profileKey(uuid, core.profileId());
+				CACHE.putFrom(profileKey(uuid, sourceProfileId), key, core, old -> old.profilesRoot() == root);
+				view.afterCore(() -> startProgressiveEnrichment(view, core, null, onUpdate));
 			}
-			CompletableFuture<Optional<JsonObject>> electionFut = HypixelApiClient.skyblockElection();
-			PlayerAuctionFutures auctionFuts = playerAuctionFutures(uuid);
-			CompletableFuture<Optional<JsonObject>> auctionFut = auctionFuts.auction();
-			CompletableFuture<Optional<JsonArray>> soldFut = auctionFuts.sold();
-			CompletableFuture<Optional<JsonArray>> bidsFut = auctionFuts.bids();
-			startProgressiveEnrichment(
-				core,
-				nameKey(name),
-				root,
-				electionFut,
-				auctionFut,
-				soldFut,
-				bidsFut,
-				onUpdate
-			);
+			return core;
 		});
-		return coreFuture;
+	}
+
+	public static void resumeView(ViewLoad view, LoadedProfile displayed, Consumer<LoadedProfile> onUpdate) {
+		if (displayed == null || !displayed.ok()) return;
+		view.afterCore(() -> startProgressiveEnrichment(view, displayed, null, onUpdate));
+		view.showCore();
 	}
 
 	// Hypixel auctions and Cofl history are per player, not per profile, so profile
@@ -670,32 +666,22 @@ public final class ProfileFetcher {
 		return "u:" + HypixelApiClient.undashed(uuid);
 	}
 
+	private static String profileKey(UUID uuid, String profileId) {
+		return "p:" + HypixelApiClient.undashed(uuid) + ":" + profileId;
+	}
+
 	private static LoadedProfile getCached(String key) {
 		if (key == null || key.isBlank()) {
 			return null;
 		}
-		CacheEntry entry = CACHE.get(key);
-		if (entry == null) {
-			return null;
-		}
-		if (!entry.fresh()) {
-			CACHE.remove(key, entry);
-			return null;
-		}
-		return entry.profile();
+		return CACHE.get(key);
 	}
 
 	private static void putCache(String key, LoadedProfile profile) {
 		if (key == null || key.isBlank() || profile == null || !profile.ok()) {
 			return;
 		}
-		CACHE.put(key, new CacheEntry(profile, System.currentTimeMillis() + CACHE_TTL_MS));
-	}
-
-	private record CacheEntry(LoadedProfile profile, long expiresAtMs) {
-		boolean fresh() {
-			return System.currentTimeMillis() < this.expiresAtMs;
-		}
+		CACHE.put(key, profile);
 	}
 
 	public static LoadedProfile failed(String name, String error) {
@@ -737,37 +723,6 @@ public final class ProfileFetcher {
 
 	private static ItemStack[] emptyArmor() {
 		return new ItemStack[] { ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY };
-	}
-
-	private static LoadedProfile parse(
-		String name,
-		UUID uuid,
-		JsonObject root,
-		JsonObject museumRoot,
-		JsonObject electionRoot,
-		AuctionSnapshot auctions
-	) {
-		return parse(name, uuid, root, museumRoot, electionRoot, auctions, null);
-	}
-
-	private static LoadedProfile parse(
-		String name,
-		UUID uuid,
-		JsonObject root,
-		JsonObject museumRoot,
-		JsonObject electionRoot,
-		AuctionSnapshot auctions,
-		String preferredProfileId
-	) {
-		try {
-			return parseUnsafe(name, uuid, root, museumRoot, electionRoot, auctions, true, preferredProfileId);
-		} catch (RuntimeException exception) {
-			if (!SoftDataFailure.isSoft(exception)) {
-				throw exception;
-			}
-			BetterPV.LOGGER.warn("Profile parse failed for {}", name, exception);
-			return fail(name, exception.getMessage() == null ? "Parse failed" : exception.getMessage());
-		}
 	}
 
 	public static LoadedProfile parseByProfileId(String name, UUID uuid, JsonObject root, String profileId) {
@@ -1091,11 +1046,11 @@ public final class ProfileFetcher {
 		if (base == null || !base.ok() || base.snapshot() == null || base.snapshot().playerUuid() == null) {
 			return;
 		}
-		UUID uuid = base.snapshot().playerUuid();
+		var scope = BetterPvSessionAuth.requestScope();
 		String name = base.snapshot().playerName();
 		CompletableFuture.runAsync(() -> {
 			ItemPricer.awaitReady(30_000L);
-			if (!ItemPricer.isReady()) {
+			if (!ItemPricer.isReady() || !BetterPvSessionAuth.isCurrent(scope)) {
 				return;
 			}
 			try {
@@ -1142,8 +1097,7 @@ public final class ProfileFetcher {
 					base.playerStats(),
 					null
 				);
-				putCache(uuidKey(uuid), refreshed);
-				putCache(nameKey(name), refreshed);
+				if (!BetterPvSessionAuth.isCurrent(scope)) return;
 				if (onUpdate != null) {
 					onUpdate.accept(refreshed);
 				}

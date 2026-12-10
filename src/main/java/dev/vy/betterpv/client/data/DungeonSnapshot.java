@@ -97,6 +97,8 @@ public final class DungeonSnapshot {
 	private final EssenceShop spiderShop;
 	private final EssenceShop dragonShop;
 	private final int dailyRuns;
+	private final int dailyBonusRuns;
+	private final int combatLevel;
 	private final int journalsUnlocked;
 	private final HubRace hubRace;
 	private final DungeonChestHistory chestHistory;
@@ -146,7 +148,9 @@ public final class DungeonSnapshot {
 		int dailyRuns,
 		int journalsUnlocked,
 		HubRace hubRace,
-		DungeonChestHistory chestHistory
+		DungeonChestHistory chestHistory,
+		int dailyBonusRuns,
+		int combatLevel
 	) {
 		this.cataLevel = cataLevel;
 		this.cataXp = cataXp;
@@ -177,6 +181,8 @@ public final class DungeonSnapshot {
 		this.spiderShop = spiderShop == null ? EssenceShop.empty("spider", "Spider") : spiderShop;
 		this.dragonShop = dragonShop == null ? EssenceShop.empty("dragon", "Dragon") : dragonShop;
 		this.dailyRuns = Math.max(0, dailyRuns);
+		this.dailyBonusRuns = dailyBonusRuns;
+		this.combatLevel = combatLevel;
 		this.journalsUnlocked = Math.max(0, journalsUnlocked);
 		this.hubRace = hubRace == null ? HubRace.empty() : hubRace;
 		this.chestHistory = chestHistory == null ? DungeonChestHistory.empty() : chestHistory;
@@ -295,6 +301,10 @@ public final class DungeonSnapshot {
 		return this.dragonShop;
 	}
 
+	public int dailyBonusRuns() { return this.dailyBonusRuns; }
+
+	public int combatLevel() { return this.combatLevel; }
+
 	public int dailyRuns() {
 		return this.dailyRuns;
 	}
@@ -366,7 +376,7 @@ public final class DungeonSnapshot {
 			EssenceShop.empty("dragon", "Dragon"),
 			0, 0,
 			HubRace.empty(),
-			DungeonChestHistory.empty()
+			DungeonChestHistory.empty(), -1, 0
 		);
 	}
 }

@@ -8,10 +8,16 @@ import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -20,428 +26,518 @@ import net.minecraft.world.item.Items;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 
-/**
- * Bestiary left panel: family grid for the selected island/category.
- * Right island buttons live in {@code ProfileViewerScreen} (inventory split layout).
- */
+/** Family grid and the detail view for an explicitly selected family. */
 public final class BestiaryPage {
-	private static final int PAD = 6;
-	private static final int SLOT = 18;
+	private static final int PAD = 8;
+	private static final int MAX_SLOT = 16;
+	private static final int SPARSE_FAMILIES = 20;
 	private static final int SLOT_GAP = 2;
-	private static final int SCROLL_STEP = (SLOT + SLOT_GAP) * 3;
-	private static final int DIST_BAR_H = 24;
-	private static final int DIST_BAR_GAP = 6;
-	private static final int DIST_SEP = 1;
-	private static final int DIST_BG = 0xFF101018;
-	private static final int DIST_BORDER = 0xFF2A2A35;
-	private static final int DIST_LOW = 0xFF555555;
-	private static final int DIST_MID = 0xFFFFAA00;
-	private static final int DIST_HIGH = 0xFF55FF55;
-	private static final int DIST_MAXED = 0xFF9278C5;
+	private static final int DETAIL_GAP = 9;
+	private static final int MODEL_WIDTH = 84;
+	private static final int MODEL_HEIGHT = 72;
+	private static final int PORTRAIT_EDGE = 54;
+	private static final int STAT_GAP = 14;
+	private static final String NEXT_TIER = "Kills to next tier";
+	private static final String BONUSES = "Bestiary Bonuses";
+	private static final int MIN_DETAIL_HEIGHT = 62;
+	private static final int TIER_BAR_HEIGHT = 5;
+	private static final int LOW = 0xFF555555;
+	private static final int MID = 0xFFFFAA00;
+	private static final int HIGH = 0xFF55FF55;
+	private static final int MAXED = 0xFF9278C5;
+	private static final String CLOSEST = "Closest to next tier";
 
 	private BestiarySnapshot snapshot = BestiarySnapshot.empty();
+	private final Map<String, CategoryView> categories = new HashMap<>();
+	private final Map<String, ItemStack> iconCache = new HashMap<>();
+	private final Map<BestiaryData.Family, ItemStack> familyIcons = new IdentityHashMap<>();
+	private final Map<BestiarySnapshot.FamilyProgress, List<Component>> tooltips = new IdentityHashMap<>();
+	private final Set<String> matchingCategories = new HashSet<>();
+	private final Set<BestiarySnapshot.FamilyProgress> matchingFamilies = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Function<String, String> selectPortrait;
 	private String categoryId = "";
 	private String searchQuery = "";
-	private int scroll;
-	private int maxScroll;
-	private int gridX;
-	private int gridY;
-	private int gridW;
-	private int gridH;
-
-	private final Map<String, ItemStack> iconCache = new HashMap<>();
-	private String hoverKey = "";
+	private String overall = "";
+	private String reward = "";
+	private String lastKilled = "";
+	private Grid grid;
+	private BestiarySlots renderedSlots;
+	private CategoryView visibleCategory;
+	private Detail selected;
+	private final Map<Integer, List<Component>> tierTooltips = new HashMap<>();
+	private DetailWidths detailWidths;
+	private boolean showCompactBonuses;
+	private int bonusButtonX;
+	private int bonusButtonY;
+	private int bonusButtonWidth;
 	private List<Component> hoverTip = List.of();
 
-	public void apply(BestiarySnapshot snapshot) {
-		this.snapshot = snapshot == null ? BestiarySnapshot.empty() : snapshot;
-		this.iconCache.clear();
-		this.scroll = 0;
-		if (this.categoryId.isBlank()) {
-			List<BestiaryData.Category> cats = BestiaryData.categories();
-			for (BestiaryData.Category cat : cats) {
-				if (cat != null && !cat.families().isEmpty()) {
-					this.categoryId = cat.id();
-					break;
+	private record CategoryView(BestiarySnapshot.CategoryProgress progress, String completion, String maxed, String remaining,
+		List<Component> closest) {}
+
+	private record Stat(String label, String value) {}
+	private record Detail(BestiarySnapshot.FamilyProgress family, String portraitKey, List<Stat> stats,
+		List<BonusRow> bonuses, String tierLabel, String nextKills, String maxKills) {}
+	private record BonusRow(String label, String value, int color, List<Component> tooltip) {}
+	private record DetailWidths(int stats, int bonuses) {}
+
+	static boolean bonusesFitInline(int width, int stats, int bonuses) {
+		return bonuses > 0 && stats + 18 + bonuses <= width;
+	}
+
+	static int progressionHeight(int lineHeight) {
+		return lineHeight * 2 + TIER_BAR_HEIGHT + 13;
+	}
+
+	static int tierAt(int pixel, int width, int tiers) {
+		return pixel < 0 || pixel >= width || tiers <= 0 ? 0 : ((pixel + 1) * tiers - 1) / width + 1;
+	}
+
+	record Grid(int x, int y, int width, int height, int columns, int slot, int pitch, int detailHeight) {
+		static Grid layOut(int x, int y, int width, int availableHeight, int count, int lineHeight) {
+			int budget = Math.max(MAX_SLOT, availableHeight - DETAIL_GAP - Math.max(MIN_DETAIL_HEIGHT, 6 * (lineHeight + 1)));
+			boolean sparse = count <= SPARSE_FAMILIES;
+			if (sparse && count > 0) {
+				int slot = Math.min(20, (width + SLOT_GAP) / count - SLOT_GAP);
+				if (slot >= 14 && slot <= budget) {
+					return new Grid(x, y, width, slot, count, slot, slot + SLOT_GAP,
+						availableHeight - slot - DETAIL_GAP);
 				}
 			}
-			if (this.categoryId.isBlank() && !cats.isEmpty()) {
-				this.categoryId = cats.get(0).id();
+			int gap = sparse ? 4 : SLOT_GAP;
+			for (int slot = sparse ? 20 : MAX_SLOT; slot >= 1; slot--) {
+				int pitch = slot + gap;
+				int columns = Math.max(1, (width + gap) / pitch);
+				int rows = (count + columns - 1) / columns;
+				int height = Math.max(0, rows * pitch - gap);
+				if (height <= budget || slot == 1) {
+					if (sparse && rows > 0) columns = (count + rows - 1) / rows;
+					return new Grid(x, y, width, height, columns, slot, pitch, availableHeight - height - DETAIL_GAP);
+				}
 			}
+			throw new IllegalStateException("No Bestiary grid size");
+		}
+
+		int detailY() { return y + height + DETAIL_GAP; }
+		int cellX(int index) { return x + index % columns * pitch(); }
+		int cellY(int index) { return y + index / columns * pitch(); }
+
+		int hit(double mouseX, double mouseY, int count) {
+			if (mouseX < x || mouseX >= x + width || mouseY < y || mouseY >= y + height) return -1;
+			int dx = (int) (mouseX - x);
+			int dy = (int) (mouseY - y);
+			int pitch = pitch();
+			int column = dx / pitch;
+			int index = dy / pitch * columns + column;
+			return column < columns && dx % pitch < slot && dy % pitch < slot && index < count ? index : -1;
 		}
 	}
 
-	public int totalUnlockedTiers() {
-		return this.snapshot.totalUnlockedTiers();
+	public BestiaryPage() {
+		this(BestiaryMobRenders::select);
 	}
 
-	public int totalMaxTiers() {
-		return this.snapshot.totalMaxTiers();
+	BestiaryPage(Function<String, String> selectPortrait) {
+		this.selectPortrait = selectPortrait;
+		updateHeader();
 	}
 
-	public int claimedMilestone() {
-		return this.snapshot.claimedMilestone();
+	public void apply(BestiarySnapshot snapshot) {
+		clearSelection();
+		this.snapshot = snapshot == null ? BestiarySnapshot.empty() : snapshot;
+		this.categories.clear();
+		this.iconCache.clear();
+		this.familyIcons.clear();
+		this.tooltips.clear();
+		this.grid = null;
+		this.visibleCategory = null;
+		if (this.categoryId.isBlank() && !BestiaryData.categories().isEmpty()) {
+			this.categoryId = BestiaryData.categories().getFirst().id();
+		}
+		updateHeader();
+		updateSearch();
 	}
 
-	public int milestone() {
-		return this.snapshot.milestone();
+	private void updateHeader() {
+		int unlocked = this.snapshot.totalUnlockedTiers();
+		int maximum = this.snapshot.totalMaxTiers();
+		this.overall = "Bestiary   " + FormatUtil.commas(unlocked) + "/" + FormatUtil.commas(maximum)
+			+ " tiers  \u2022  " + tierPercent(unlocked, maximum);
+		this.reward = "Milestone " + FormatUtil.commas(this.snapshot.milestone())
+			+ "  \u2022  +" + FormatUtil.commas(this.snapshot.claimedMilestone()) + " HP";
+		this.lastKilled = prettyMobId(this.snapshot.lastKilledMob());
 	}
 
-	public String lastKilledMob() {
-		return this.snapshot.lastKilledMob();
-	}
+	public String overall() { return this.overall; }
+	public String reward() { return this.reward; }
+	public String lastKilledMob() { return this.lastKilled; }
+	public String categoryId() { return this.categoryId; }
 
 	public void setCategory(String categoryId) {
-		String next = categoryId == null ? "" : categoryId;
-		if (!next.equals(this.categoryId)) {
-			this.categoryId = next;
-			this.scroll = 0;
-			this.hoverKey = "";
-			this.hoverTip = List.of();
-		}
+		if (categoryId == null || categoryId.equals(this.categoryId)) return;
+		clearSelection();
+		this.categoryId = categoryId;
+		this.grid = null;
+		this.visibleCategory = null;
+		this.hoverTip = List.of();
 	}
 
-	public String categoryId() {
-		return this.categoryId;
+	public void clearSelection() {
+		if (this.selected != null) this.selectPortrait.apply(null);
+		this.selected = null;
+		this.tierTooltips.clear();
+		this.bonusButtonWidth = 0;
+		this.showCompactBonuses = false;
+	}
+
+	private CategoryView categoryView(String id) {
+		return this.categories.computeIfAbsent(id, key -> {
+			var progress = this.snapshot.category(key);
+			if (progress == null) return null;
+			long remaining = 0;
+			boolean unknown = false;
+			for (var family : progress.families()) {
+				long kills = family.killsToMax();
+				if (kills < 0 && !family.maxed()) unknown = true;
+				remaining += Math.max(0, kills);
+			}
+			var closest = progress.families().stream()
+				.filter(family -> family.killsToNextTier() > 0)
+				.sorted(Comparator.comparingLong(BestiarySnapshot.FamilyProgress::killsToNextTier)
+					.thenComparing(family -> family.family().name()))
+				.limit(3)
+				.<Component>map(family -> Component.literal(family.family().name() + ": "
+					+ FormatUtil.commas(family.killsToNextTier()) + " kills"))
+				.toList();
+			if (closest.isEmpty()) closest = List.of(Component.literal(progress.familiesMaxed() == progress.families().size()
+				? "All families maxed" : "No next tier available"));
+			return new CategoryView(progress, tierPercent(progress.unlockedTiers(), progress.maxTiers()),
+				"Maxed families: " + progress.familiesMaxed() + "/" + progress.families().size(),
+				"Kills to max: " + (unknown ? "Unknown" : FormatUtil.commas(remaining)), closest);
+		});
 	}
 
 	public void setSearchQuery(String query) {
-		this.searchQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+		// Called by the shared edit box responder. Avoid rebuilding when the layout redraws.
+		String next = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+		if (this.searchQuery.equals(next)) return;
+		this.searchQuery = next;
+		updateSearch();
 	}
 
-	public boolean searchHighlightsCategory(String categoryId) {
-		if (this.searchQuery.isBlank() || categoryId == null) {
-			return false;
-		}
-		BestiarySnapshot.CategoryProgress progress = this.snapshot.category(categoryId);
-		if (progress == null) {
-			return false;
-		}
-		for (BestiarySnapshot.FamilyProgress fam : progress.families()) {
-			if (matchesSearch(fam)) {
-				return true;
+	private void updateSearch() {
+		this.matchingCategories.clear();
+		this.matchingFamilies.clear();
+		if (this.searchQuery.isBlank()) return;
+		for (var category : BestiaryData.categories()) {
+			var progress = this.snapshot.category(category.id());
+			if (progress == null) continue;
+			if (category.name().toLowerCase(Locale.ROOT).contains(this.searchQuery)) {
+				this.matchingCategories.add(category.id());
+			}
+			for (var family : progress.families()) {
+				if (matchesSearch(family)) {
+					this.matchingFamilies.add(family);
+					this.matchingCategories.add(category.id());
+				}
 			}
 		}
-		BestiaryData.Category cat = progress.category();
-		return cat != null && cat.name().toLowerCase(Locale.ROOT).contains(this.searchQuery);
 	}
 
-	public void render(
-		GuiGraphicsExtractor g,
-		Font font,
-		int x,
-		int y,
-		int w,
-		int h,
-		int mouseX,
-		int mouseY,
-		int screenW,
-		int screenH
-	) {
-		this.hoverKey = "";
+	public boolean searchHighlightsCategory(String id) { return this.matchingCategories.contains(id); }
+
+	public int categoryColor(String id) {
+		var progress = this.snapshot.category(id);
+		return progress == null ? LOW : completionColor(progress.unlockedTiers(), progress.maxTiers());
+	}
+
+	public String categoryCompletion(String id) {
+		var view = categoryView(id);
+		return view == null ? "Unknown" : view.completion();
+	}
+
+	public void render(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
 		this.hoverTip = List.of();
-		BestiaryData.ensureLoaded();
-		BestiarySnapshot.CategoryProgress progress = this.snapshot.category(this.categoryId);
-		if (progress == null && !BestiaryData.categories().isEmpty()) {
-			progress = this.snapshot.category(BestiaryData.categories().get(0).id());
-			if (progress != null) {
-				this.categoryId = progress.category().id();
-			}
+		this.bonusButtonWidth = 0;
+		if (this.categoryId.isBlank() && !BestiaryData.categories().isEmpty()) {
+			this.categoryId = BestiaryData.categories().getFirst().id();
+		}
+		var view = categoryView(this.categoryId);
+		if (view == null) {
+			this.grid = null;
+			this.visibleCategory = null;
+			PvDraw.text(g, font, "No bestiary data", x + PAD, y + PAD, PvDraw.COLOR_MUTED);
+			return;
 		}
 
 		int lx = x + PAD;
 		int ly = y + PAD;
-		int lw = Math.max(8, w - PAD * 2);
-
-		String title = progress == null ? "Bestiary" : progress.category().name();
+		int width = w - PAD * 2;
+		int line = font.lineHeight + 3;
+		var progress = view.progress();
+		String title = progress.category().name();
 		PvDraw.text(g, font, title, lx, ly, PvDraw.COLOR_TEXT);
-		ly += font.lineHeight + 2;
+		int completionX = lx + width - font.width(view.completion());
+		PvDraw.text(g, font, view.completion(), completionX, ly, categoryColor(this.categoryId));
+		ly += line;
+		PvDraw.text(g, font, view.maxed(), lx, ly, PvDraw.COLOR_MUTED);
+		String remaining = view.remaining();
+		PvDraw.text(g, font, remaining, lx + width - font.width(remaining), ly, PvDraw.COLOR_MUTED);
+		ly += line;
+		boolean maxed = !progress.families().isEmpty() && progress.familiesMaxed() == progress.families().size();
+		String tierLabel = maxed ? "Category complete" : CLOSEST;
+		PvDraw.text(g, font, tierLabel, lx, ly, maxed ? MAXED : PvDraw.COLOR_ACCENT);
+		if (!maxed && hit(mouseX, mouseY, lx, ly, font.width(CLOSEST), font.lineHeight)) this.hoverTip = view.closest();
+		ly += line + 2;
 
-		if (progress != null) {
-			String counts = "Tiers: " + tierPercent(progress.unlockedTiers(), progress.maxTiers())
-				+ " · Overall: " + tierPercent(this.snapshot.totalUnlockedTiers(), this.snapshot.totalMaxTiers());
-			PvDraw.text(g, font, counts, lx, ly, PvDraw.COLOR_MUTED);
-			ly += font.lineHeight + 2;
-			boolean unknown = progress.families().stream().anyMatch(family -> family.killsToMax() < 0);
-			long remaining = progress.families().stream().mapToLong(BestiarySnapshot.FamilyProgress::killsToMax).sum();
-			String maxed = "Families Maxed: " + progress.familiesMaxed() + "/" + progress.families().size();
-			PvDraw.text(g, font, maxed, lx, ly, PvDraw.COLOR_MUTED);
-			ly += font.lineHeight + 2;
-			PvDraw.text(g, font, "Kills to max: " + (unknown ? "Unknown" : FormatUtil.commas(remaining)),
-				lx, ly, PvDraw.COLOR_MUTED);
-			ly += font.lineHeight + 2;
-			String closest = "Closest to Next Tier";
-			PvDraw.text(g, font, closest, lx, ly, PvDraw.COLOR_ACCENT);
-			if (mouseX >= lx && mouseX < lx + font.width(closest) && mouseY >= ly && mouseY < ly + font.lineHeight) {
-				this.hoverTip = progress.families().stream()
-					.filter(family -> family.killsToNextTier() > 0)
-					.sorted(java.util.Comparator.comparingLong(BestiarySnapshot.FamilyProgress::killsToNextTier)
-						.thenComparing(family -> family.family().name()))
-					.limit(3)
-					.<Component>map(family -> Component.literal(family.family().name() + ": "
-						+ FormatUtil.commas(family.killsToNextTier()) + " kills"))
-					.toList();
-			}
-		} else {
-			PvDraw.text(g, font, "No bestiary data", lx, ly, PvDraw.COLOR_MUTED);
-		}
-		ly += font.lineHeight + 4;
-
-		String milestone = "Milestone " + FormatUtil.commas(this.snapshot.milestone())
-			+ "  ·  +" + FormatUtil.commas(this.snapshot.claimedMilestone()) + " HP";
-		PvDraw.text(g, font, milestone, lx, ly, PvDraw.COLOR_GOLD);
-		ly += font.lineHeight + 2;
-		if (!this.snapshot.lastKilledMob().isBlank()) {
-			PvDraw.text(g, font, "Last: " + prettyMobId(this.snapshot.lastKilledMob()), lx, ly, PvDraw.COLOR_MUTED);
-			ly += font.lineHeight + 4;
-		} else {
-			ly += 4;
-		}
-
-		List<BestiarySnapshot.FamilyProgress> families = progress == null ? List.of() : progress.families();
-		boolean showDistBar = !families.isEmpty();
-		int distReserve = showDistBar ? DIST_BAR_H + DIST_BAR_GAP : 0;
-		this.gridX = lx;
-		this.gridY = ly;
-		this.gridW = lw;
-		this.gridH = Math.max(0, y + h - PAD - ly - distReserve);
-
+		var families = progress.families();
+		Grid active = layoutGrid(lx, ly, width, y + h - PAD - ly, font.lineHeight);
 		if (families.isEmpty()) {
-			this.maxScroll = 0;
-			PvDraw.textCentered(g, font, "No families",
-				x + w / 2, this.gridY + Math.max(0, this.gridH / 2 - font.lineHeight / 2), PvDraw.COLOR_MUTED);
+			PvDraw.text(g, font, "No families", lx, ly, PvDraw.COLOR_MUTED);
 			return;
 		}
-
-		int cols = Math.max(1, (lw + SLOT_GAP) / (SLOT + SLOT_GAP));
-		int rows = (families.size() + cols - 1) / cols;
-		int contentH = rows * (SLOT + SLOT_GAP) - SLOT_GAP;
-		this.maxScroll = Math.max(0, contentH - this.gridH);
-		this.scroll = Math.min(this.scroll, this.maxScroll);
-
-		int barY = this.gridY + this.gridH + DIST_BAR_GAP;
-		int[] barWidths = barSegmentWidths(families.size(), Math.max(0, lw - 2));
-		BestiarySnapshot.FamilyProgress linked = findLinkedFamily(
-			families, cols, lx, ly, barY, lw, barWidths, mouseX, mouseY
-		);
-		String linkedId = linked == null || linked.family() == null ? "" : linked.family().id();
-
-		int rowPitch = SLOT + SLOT_GAP;
-		int firstRow = Math.max(0, this.scroll / rowPitch);
-		int lastRow = Math.min(rows - 1, (this.scroll + this.gridH) / rowPitch + 1);
-		int first = firstRow * cols;
-		int last = Math.min(families.size() - 1, (lastRow + 1) * cols - 1);
-
-		g.enableScissor(lx, this.gridY, lx + lw, this.gridY + this.gridH);
-		for (int i = first; i <= last; i++) {
-			BestiarySnapshot.FamilyProgress fam = families.get(i);
-			int col = i % cols;
-			int row = i / cols;
-			int bx = lx + col * rowPitch;
-			int by = ly + row * rowPitch - this.scroll;
-			if (by + SLOT < this.gridY || by > this.gridY + this.gridH) {
-				continue;
-			}
-			boolean linkedHover = !linkedId.isBlank()
-				&& fam.family() != null
-				&& linkedId.equals(fam.family().id());
-			boolean searchHit = matchesSearch(fam);
-			PvDraw.fill(g, bx, by, SLOT, SLOT, 0xFF101018);
-			int border = searchHit ? 0xFF55FF55 : linkedHover ? PvDraw.COLOR_ACCENT : 0xFF2A2A35;
-			g.outline(bx, by, SLOT, SLOT, border);
-			ItemStack icon = familyIcon(fam);
-			int pad = Math.max(0, (SLOT - 16) / 2);
-			if (!icon.isEmpty()) {
-				g.item(icon, bx + pad, by + pad);
-			}
-		}
-		g.disableScissor();
-
-		drawTierDistributionBar(g, families, lx, barY, lw, barWidths, linkedId);
-		if (linked != null) {
-			this.hoverKey = linked.family().id();
-			this.hoverTip = tooltipFor(linked);
-		}
+		renderGrid(g, active, families, mouseX, mouseY);
+		renderDetails(g, font, active, mouseX, mouseY);
 	}
 
-	/**
-	 * Family under the cursor on either the icon grid or the matching distribution segment.
-	 */
-	private BestiarySnapshot.FamilyProgress findLinkedFamily(
-		List<BestiarySnapshot.FamilyProgress> families,
-		int cols,
-		int gridLeft,
-		int gridTop,
-		int barY,
-		int barW,
-		int[] barWidths,
-		int mouseX,
-		int mouseY
-	) {
-		int rowPitch = SLOT + SLOT_GAP;
-		boolean overGrid = mouseX >= this.gridX && mouseX < this.gridX + this.gridW
-			&& mouseY >= this.gridY && mouseY < this.gridY + this.gridH;
-		if (overGrid) {
-			for (int i = 0; i < families.size(); i++) {
-				int col = i % cols;
-				int row = i / cols;
-				int bx = gridLeft + col * rowPitch;
-				int by = gridTop + row * rowPitch - this.scroll;
-				if (by + SLOT < this.gridY || by > this.gridY + this.gridH) {
-					continue;
-				}
-				if (mouseX >= bx && mouseX < bx + SLOT && mouseY >= by && mouseY < by + SLOT) {
-					return families.get(i);
-				}
-			}
+	Grid layoutGrid(int x, int y, int width, int available, int lineHeight) {
+		var view = categoryView(this.categoryId);
+		if (view == null) return null;
+		Grid active = this.grid;
+		if (active == null || view != this.visibleCategory || active.x() != x || active.y() != y
+			|| active.width() != width || active.height() + DETAIL_GAP + active.detailHeight() != available) {
+			active = Grid.layOut(x, y, width, available, view.progress().families().size(), lineHeight);
+			this.grid = active;
+			this.visibleCategory = view;
 		}
-
-		boolean overBar = mouseY >= barY && mouseY < barY + DIST_BAR_H
-			&& mouseX >= gridLeft && mouseX < gridLeft + barW;
-		if (!overBar || barWidths == null) {
-			return null;
-		}
-		int innerX = gridLeft + 1;
-		int innerW = Math.max(0, barW - 2);
-		int cursor = innerX;
-		for (int i = 0; i < families.size() && i < barWidths.length; i++) {
-			int segW = Math.max(1, barWidths[i]);
-			if (cursor >= innerX + innerW) {
-				break;
-			}
-			segW = Math.min(segW, innerX + innerW - cursor);
-			if (mouseX >= cursor && mouseX < cursor + segW) {
-				return families.get(i);
-			}
-			cursor += segW;
-			if (i < families.size() - 1 && cursor < innerX + innerW) {
-				cursor += DIST_SEP;
-			}
-		}
-		return null;
+		return active;
 	}
 
-	/**
-	 * Equal-width segments across the category.
-	 * Colour = that family's own completion (tier / tiersMax).
-	 */
-	private void drawTierDistributionBar(
-		GuiGraphicsExtractor g,
-		List<BestiarySnapshot.FamilyProgress> families,
-		int x,
-		int y,
-		int w,
-		int[] widths,
-		String linkedId
-	) {
-		if (families.isEmpty() || w <= 0) {
+	private void renderGrid(GuiGraphicsExtractor g, Grid layout, List<BestiarySnapshot.FamilyProgress> families,
+		int mouseX, int mouseY) {
+		int hovered = layout.hit(mouseX, mouseY, families.size());
+		var slots = BestiarySlots.begin(g);
+		this.renderedSlots = slots;
+		for (int i = 0; i < families.size(); i++) {
+			var family = families.get(i);
+			boolean selected = this.selected != null && this.selected.family() == family;
+			int color = familyColor(family);
+			slots.draw(g, layout.cellX(i), layout.cellY(i), layout.slot(), familyIcon(family),
+				selected ? 0xFF344962 : i == hovered ? 0xFF242432 : 0xFF14141D,
+				selected ? PvDraw.COLOR_TEXT : color, this.matchingFamilies.contains(family), selected ? color : 0);
+		}
+		g.pose().popMatrix();
+		if (hovered >= 0) this.hoverTip = this.tooltips.computeIfAbsent(families.get(hovered), this::tooltipFor);
+	}
+
+	private static int familyColor(BestiarySnapshot.FamilyProgress family) {
+		return family.maxed() ? MAXED : completionColor(family.tier(), family.tiersMax());
+	}
+
+	private void renderDetails(GuiGraphicsExtractor g, Font font, Grid layout, int mouseX, int mouseY) {
+		int y = layout.detailY();
+		PvDraw.fill(g, layout.x(), y - (DETAIL_GAP + 1) / 2, layout.width(), 1, PvDraw.COLOR_BORDER);
+		if (this.selected == null) {
+			PvDraw.text(g, font, "Select a family", layout.x(), y + 3, PvDraw.COLOR_MUTED);
 			return;
 		}
-		PvDraw.fill(g, x, y, w, DIST_BAR_H, DIST_BG);
-		g.outline(x, y, w, DIST_BAR_H, DIST_BORDER);
-
-		int innerX = x + 1;
-		int innerY = y + 1;
-		int innerW = Math.max(0, w - 2);
-		int innerH = Math.max(0, DIST_BAR_H - 2);
-		if (innerW <= 0 || innerH <= 0 || widths == null) {
-			return;
+		var detail = this.selected;
+		int sectionHeight = progressionHeight(font.lineHeight);
+		boolean showProgression = detail.family().tiersMax() > 0
+			&& layout.detailHeight() >= Math.max(MIN_DETAIL_HEIGHT, 6 * (font.lineHeight + 1)) + sectionHeight;
+		int modelHeight = Math.min(MODEL_HEIGHT, layout.detailHeight() - (showProgression ? sectionHeight : 0));
+		int size = Math.min(PORTRAIT_EDGE, modelHeight - 6);
+		int portraitX = layout.x() + (MODEL_WIDTH - size) / 2;
+		int portraitY = y + (modelHeight - size) / 2;
+		PvDraw.modelPanel(g, layout.x(), y, MODEL_WIDTH, modelHeight);
+		if (!BestiaryMobRenders.draw(g, detail.portraitKey(), portraitX, portraitY, size)) {
+			int iconSize = Math.min(34, size);
+			g.enableScissor(portraitX, portraitY, portraitX + size, portraitY + size);
+			g.pose().pushMatrix();
+			g.pose().translate(portraitX + (size - iconSize) / 2, portraitY + (size - iconSize) / 2);
+			g.pose().scale(iconSize / 16.0F, iconSize / 16.0F);
+			g.item(familyIcon(detail.family()), 0, 0);
+			g.pose().popMatrix();
+			g.disableScissor();
+		}
+		int line = font.lineHeight + 1;
+		int x = layout.x() + MODEL_WIDTH + 18;
+		int right = layout.x() + layout.width();
+		if (this.detailWidths == null) {
+			int widestValue = detail.stats().stream().mapToInt(stat -> font.width(stat.value())).max().orElse(0);
+			int width = detail.bonuses().stream().mapToInt(row -> font.width(row.label()) + 14 + font.width(row.value()))
+				.max().orElse(0);
+			this.detailWidths = new DetailWidths(Math.max(font.width(detail.family().family().name()),
+				font.width(NEXT_TIER) + STAT_GAP + widestValue), width == 0 ? 0 : Math.max(font.width(BONUSES), width));
 		}
 
-		int cursor = innerX;
-		for (int i = 0; i < families.size() && i < widths.length; i++) {
-			int segW = Math.max(1, widths[i]);
-			if (cursor >= innerX + innerW) {
-				break;
+		boolean inline = bonusesFitInline(right - x, this.detailWidths.stats(), this.detailWidths.bonuses());
+		boolean compact = !inline && !detail.bonuses().isEmpty();
+		boolean showBonuses = compact && this.showCompactBonuses;
+		if (compact) {
+			String button = showBonuses ? "Stats" : "Bonuses";
+			this.bonusButtonWidth = font.width(button) + 6;
+			this.bonusButtonX = right - this.bonusButtonWidth;
+			this.bonusButtonY = y;
+			PvDraw.text(g, font, button, this.bonusButtonX + 3, y, PvDraw.COLOR_ACCENT);
+		}
+
+		if (!showBonuses) {
+			int valueX = x + font.width(NEXT_TIER) + STAT_GAP;
+			int textY = y + Math.max(0, (modelHeight - (detail.stats().size() + 1) * line - 3) / 2);
+			g.enableScissor(x, y, inline ? x + this.detailWidths.stats() : right, y + modelHeight);
+			int color = familyColor(detail.family());
+			String name = detail.family().family().name();
+			if (compact && font.width(name) > this.bonusButtonX - x - 4) {
+				name = font.plainSubstrByWidth(name, Math.max(0, this.bonusButtonX - x - 7)) + "\u2026";
 			}
-			segW = Math.min(segW, innerX + innerW - cursor);
-			BestiarySnapshot.FamilyProgress fam = families.get(i);
-			PvDraw.fill(g, cursor, innerY, segW, innerH, completionColor(fam));
-			boolean linkedHover = linkedId != null && !linkedId.isBlank()
-				&& fam.family() != null
-				&& linkedId.equals(fam.family().id());
-			if (linkedHover) {
-				g.outline(cursor, innerY, segW, innerH, PvDraw.COLOR_ACCENT);
+			PvDraw.text(g, font, name, x, textY, color == LOW ? PvDraw.COLOR_MUTED : color);
+			textY += line + 3;
+			for (Stat stat : detail.stats()) {
+				PvDraw.text(g, font, stat.label(), x, textY, PvDraw.COLOR_MUTED);
+				PvDraw.text(g, font, stat.value(), valueX, textY, PvDraw.COLOR_TEXT);
+				textY += line;
 			}
-			cursor += segW;
-			if (i < families.size() - 1 && cursor < innerX + innerW) {
-				PvDraw.fill(g, cursor, innerY, DIST_SEP, innerH, DIST_BORDER);
-				cursor += DIST_SEP;
+			g.disableScissor();
+		}
+
+		if (hit(mouseX, mouseY, layout.x(), y, layout.width(), modelHeight)) {
+			this.hoverTip = this.tooltips.computeIfAbsent(detail.family(), this::tooltipFor);
+		}
+		if (inline || showBonuses) {
+			int bonusX = inline ? x + this.detailWidths.stats() + 18 : x;
+			int bonusY = y + Math.max(0, (modelHeight - (detail.bonuses().size() + 1) * line - 3) / 2);
+			PvDraw.text(g, font, BONUSES, bonusX, bonusY, PvDraw.COLOR_TEXT);
+			bonusY += line + 3;
+			for (var row : detail.bonuses()) {
+				PvDraw.text(g, font, row.label(), bonusX, bonusY, PvDraw.COLOR_MUTED);
+				PvDraw.text(g, font, row.value(), right - font.width(row.value()), bonusY, row.color());
+				if (hit(mouseX, mouseY, bonusX, bonusY, right - bonusX, line)) this.hoverTip = row.tooltip();
+				bonusY += line;
 			}
+		}
+		if (showProgression) {
+			int progressionY = y + modelHeight + (layout.detailHeight() - modelHeight - sectionHeight) / 2;
+			renderProgression(g, font, layout.x(), progressionY, layout.width(), mouseX, mouseY);
 		}
 	}
 
-	private static int[] barSegmentWidths(int n, int innerW) {
-		if (n <= 0 || innerW <= 0) {
-			return new int[0];
+	private void renderProgression(GuiGraphicsExtractor g, Font font, int x, int y, int width, int mouseX, int mouseY) {
+		var family = this.selected.family();
+		int max = family.tiersMax();
+		PvDraw.fill(g, x, y + 4, width, 1, PvDraw.COLOR_BORDER);
+		PvDraw.text(g, font, this.selected.tierLabel(), x, y + 8, PvDraw.COLOR_TEXT);
+		if (family.maxed()) {
+			PvDraw.text(g, font, "MAXED", x + width - font.width("MAXED"), y + 8, MAXED);
 		}
-		int sepTotal = Math.max(0, (n - 1) * DIST_SEP);
-		int fillW = Math.max(n, innerW - sepTotal);
-		int[] weights = new int[n];
-		for (int i = 0; i < n; i++) {
-			weights[i] = 1;
+		int barY = y + 10 + font.lineHeight;
+		for (int i = 0; i < max; i++) {
+			int start = i * width / max;
+			int end = (i + 1) * width / max;
+			PvDraw.fill(g, x + start, barY, Math.max(1, end - start - 1), TIER_BAR_HEIGHT,
+				tierSegmentColor(family.tier(), max, family.maxed(), i));
 		}
-		return distributeWidths(weights, n, fillW);
+		if (mouseY >= barY && mouseY < barY + TIER_BAR_HEIGHT) {
+			int tier = tierAt(mouseX - x, width, max);
+			if (tier > 0) this.hoverTip = this.tierTooltips.computeIfAbsent(tier, i -> tierTooltip(family, i));
+		}
+		if (!family.maxed()) {
+			int textY = barY + TIER_BAR_HEIGHT + 2;
+			String last = this.selected.maxKills();
+			PvDraw.text(g, font, this.selected.nextKills(), x, textY, PvDraw.COLOR_MUTED);
+			PvDraw.text(g, font, last, x + width - font.width(last), textY, PvDraw.COLOR_MUTED);
+		}
 	}
 
-	private static int[] distributeWidths(int[] weights, int weightSum, int totalPx) {
-		int n = weights.length;
-		int[] out = new int[n];
-		if (n == 0 || totalPx <= 0 || weightSum <= 0) {
-			return out;
+	private static List<Component> tierTooltip(BestiarySnapshot.FamilyProgress family, int tier) {
+		var def = family.family();
+		var thresholds = BestiaryData.bracket(def.bracketType(), def.bracket());
+		String kills = tier <= thresholds.size() ? FormatUtil.commas(thresholds.get(tier - 1)) : "Unknown";
+		var lines = new ArrayList<Component>();
+		lines.add(Component.literal("Tier " + tier));
+		lines.add(Component.literal("Total kills required: " + kills));
+		for (var reward : BestiaryBonuses.atTier(family, tier)) {
+			var stat = reward.stat();
+			lines.add(Component.literal(bonusLabel(family, stat) + " ").withColor(PvDraw.COLOR_MUTED)
+				.append(PvDraw.styled(stat.value(reward.current()), stat.color, false)));
 		}
-		int assigned = 0;
-		double[] frac = new double[n];
-		for (int i = 0; i < n; i++) {
-			double exact = totalPx * (weights[i] / (double) weightSum);
-			out[i] = Math.max(1, (int) Math.floor(exact));
-			frac[i] = exact - Math.floor(exact);
-			assigned += out[i];
-		}
-		// If every segment got the 1px floor, we may overshoot - scale down largest.
-		while (assigned > totalPx) {
-			int best = 0;
-			for (int i = 1; i < n; i++) {
-				if (out[i] > out[best]) {
-					best = i;
-				}
-			}
-			if (out[best] <= 1) {
-				break;
-			}
-			out[best]--;
-			assigned--;
-		}
-		int remain = totalPx - assigned;
-		while (remain > 0) {
-			int best = 0;
-			for (int i = 1; i < n; i++) {
-				if (frac[i] > frac[best] || (frac[i] == frac[best] && out[i] < out[best])) {
-					best = i;
-				}
-			}
-			out[best]++;
-			frac[best] = -1;
-			remain--;
-		}
-		return out;
+		return List.copyOf(lines);
 	}
 
-	private static int completionColor(BestiarySnapshot.FamilyProgress fam) {
-		if (fam == null) {
-			return DIST_LOW;
+	public boolean mouseClicked(double x, double y) {
+		return mouseClicked(x, y, Double.NaN, Double.NaN);
+	}
+
+	public boolean mouseClicked(double x, double y, double screenX, double screenY) {
+		if (this.bonusButtonWidth > 0 && x >= this.bonusButtonX && x < this.bonusButtonX + this.bonusButtonWidth
+			&& y >= this.bonusButtonY && y < this.bonusButtonY + 10) {
+			this.showCompactBonuses = !this.showCompactBonuses;
+			return true;
 		}
-		if (fam.maxed() || (fam.tiersMax() > 0 && fam.tier() >= fam.tiersMax())) {
-			return DIST_MAXED;
+		if (this.grid == null || this.visibleCategory == null) return false;
+		var families = this.visibleCategory.progress().families();
+		int index = this.renderedSlots != null && Double.isFinite(screenX) && Double.isFinite(screenY)
+			? this.renderedSlots.hit(this.grid, screenX, screenY, families.size())
+			: this.grid.hit(x, y, families.size());
+		if (index < 0) return false;
+		var family = families.get(index);
+		List<Stat> stats = new ArrayList<>(5);
+		stats.add(new Stat("Tier", family.tier() + " / " + family.tiersMax()));
+		stats.add(new Stat("Total kills", FormatUtil.commas(family.kills())));
+		stats.add(new Stat("Deaths", FormatUtil.commas(family.deaths())));
+		if (family.maxed()) {
+			stats.add(new Stat("Completion", "Maxed"));
+		} else {
+			stats.add(new Stat(NEXT_TIER, killsRemaining(family.killsToNextTier())));
+			stats.add(new Stat("Kills to max", killsRemaining(family.killsToMax())));
 		}
-		float pct = fam.tiersMax() <= 0 ? 0F : fam.tier() / (float) fam.tiersMax();
-		if (pct < 0.25F) {
-			return DIST_LOW;
-		}
-		if (pct < 0.75F) {
-			return DIST_MID;
-		}
-		return DIST_HIGH;
+		this.showCompactBonuses = false;
+		this.detailWidths = null;
+		this.tierTooltips.clear();
+		this.selected = new Detail(family, this.selectPortrait.apply(BestiaryMobRenders.familyKey(family.family())),
+			stats, bonusRows(family), "Tier " + family.tier() + " / " + family.tiersMax(),
+			NEXT_TIER + ": " + killsRemaining(family.killsToNextTier()),
+			"Kills to max: " + killsRemaining(family.killsToMax()));
+		return true;
+	}
+
+	private static List<BonusRow> bonusRows(BestiarySnapshot.FamilyProgress family) {
+		return BestiaryBonuses.forFamily(family).stream().map(reward -> {
+			var stat = reward.stat();
+			String label = bonusLabel(family, stat);
+			var title = PvDraw.styled(label, PvDraw.COLOR_MUTED, true);
+			var maximum = Component.literal("Maximum: " + stat.value(reward.maximum()));
+			var next = Component.literal(reward.nextGain() < 0 ? "Next tier: Maxed"
+				: "Next tier: " + stat.value(reward.nextGain()));
+			return new BonusRow(label, stat.value(reward.current()), reward.current() == 0 ? PvDraw.COLOR_MUTED : stat.color,
+				List.of(title, maximum, next));
+		}).toList();
+	}
+
+	private static String bonusLabel(BestiarySnapshot.FamilyProgress family, BestiaryBonuses.Stat stat) {
+		return stat == BestiaryBonuses.Stat.COINS && family.family().mobIds().contains("shiny_pig_1")
+			? "Shiny Orb coins" : stat.label;
+	}
+
+	private static String killsRemaining(long kills) {
+		return kills < 0 ? "Unknown" : FormatUtil.commas(kills);
+	}
+
+	private static boolean hit(int mouseX, int mouseY, int x, int y, int width, int height) {
+		return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+	}
+
+	static int tierSegmentColor(int tiers, int max, boolean maxed, int index) {
+		if (maxed) return MAXED;
+		if (index >= tiers) return LOW;
+		int color = completionColor(tiers, max);
+		return color == LOW ? PvDraw.COLOR_MUTED : color;
+	}
+
+	public static int completionColor(int tiers, int max) {
+		if (max <= 0 || tiers * 4L < max) return LOW;
+		if (tiers >= max) return MAXED;
+		return tiers * 4L < max * 3L ? MID : HIGH;
 	}
 
 	private static String tierPercent(int unlocked, int maximum) {
@@ -482,22 +578,6 @@ public final class BestiaryPage {
 			}
 		}
 		return tip;
-	}
-
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
-		if (this.gridW <= 0 || this.gridH <= 0) {
-			return false;
-		}
-		if (mouseX < this.gridX || mouseX >= this.gridX + this.gridW
-			|| mouseY < this.gridY || mouseY >= this.gridY + this.gridH) {
-			return false;
-		}
-		if (this.maxScroll <= 0) {
-			return true;
-		}
-		int delta = scrollY > 0 ? -SCROLL_STEP : SCROLL_STEP;
-		this.scroll = Math.max(0, Math.min(this.maxScroll, this.scroll + delta));
-		return true;
 	}
 
 	private boolean matchesSearch(BestiarySnapshot.FamilyProgress fam) {
@@ -553,17 +633,10 @@ public final class BestiaryPage {
 	}
 
 	private ItemStack familyIcon(BestiarySnapshot.FamilyProgress fam) {
-		String id = fam.family().id();
-		ItemStack cached = this.iconCache.get(id);
-		if (cached != null) {
-			return cached;
-		}
-		ItemStack icon = resolveFamilyIcon(fam.family());
-		if (icon.isEmpty()) {
-			icon = new ItemStack(Items.SPAWNER);
-		}
-		this.iconCache.put(id, icon);
-		return icon;
+		return this.familyIcons.computeIfAbsent(fam.family(), family -> {
+			ItemStack icon = resolveFamilyIcon(family);
+			return icon.isEmpty() ? new ItemStack(Items.SPAWNER) : icon;
+		});
 	}
 
 	public static ItemStack resolveFamilyIcon(BestiaryData.Family family) {

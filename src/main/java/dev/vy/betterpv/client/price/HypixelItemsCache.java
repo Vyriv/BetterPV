@@ -5,58 +5,37 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.api.BetterPvApiEndpoint;
 import dev.vy.betterpv.client.api.BetterPvSessionAuth;
-import dev.vy.betterpv.client.api.HypixelApiClient;
+import dev.vy.betterpv.client.api.ProtectedGet;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 public final class HypixelItemsCache {
-	private static final URI ITEMS_URI = URI.create("https://api.vyriv.dev/hypixel/resources/skyblock/items");
+	private static final URI ITEMS_URI = BetterPvApiEndpoint.base().resolve("/hypixel/resources/skyblock/items");
 	private static final Duration TIMEOUT = Duration.ofSeconds(20);
-	private static final long REFRESH_HOURS = 12L;
-	private static final HttpClient HTTP = HypixelApiClient.http();
-	private static final ScheduledExecutorService EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
-		Thread t = new Thread(r, "BetterPV-HypixelItems");
-		t.setDaemon(true);
-		return t;
-	});
+	private static final CatalogRefresh<Map<String, JsonObject>, BetterPvSessionAuth.RequestScope> CATALOG =
+		CatalogRefresh.create("Items", 30_000L, HypixelItemsCache::load);
 
-	private static final long RETRY_SECONDS = 30L;
-	private static final java.util.concurrent.atomic.AtomicBoolean IN_FLIGHT = new java.util.concurrent.atomic.AtomicBoolean();
-	private static final java.util.concurrent.atomic.AtomicBoolean RETRY_PENDING = new java.util.concurrent.atomic.AtomicBoolean();
-	private static volatile Map<String, JsonObject> items = Map.of();
-	private static volatile long lastRequestMs;
+	private HypixelItemsCache() {}
 
-	private HypixelItemsCache() {
+	static void prefetch(BetterPvSessionAuth.RequestScope scope) {
+		CATALOG.prefetch(scope);
 	}
 
-	public static void start() {
-		EXECUTOR.execute(HypixelItemsCache::refreshSafely);
-		EXECUTOR.scheduleAtFixedRate(HypixelItemsCache::refreshSafely, REFRESH_HOURS, REFRESH_HOURS, TimeUnit.HOURS);
-	}
-
-	/** Kick a fetch now if nothing is loaded yet (the startup fetch fails before session auth exists). */
 	public static void requestIfEmpty() {
-		long now = System.currentTimeMillis();
-		if (items.isEmpty() && BetterPvSessionAuth.canFetchResources() && !IN_FLIGHT.get() && now - lastRequestMs > 5_000L) {
-			lastRequestMs = now;
-			EXECUTOR.execute(HypixelItemsCache::refreshSafely);
-		}
+		CATALOG.request();
 	}
 
 	public static JsonObject get(String itemId) {
 		if (itemId == null || itemId.isBlank()) {
 			return null;
 		}
+		Map<String, JsonObject> items = CATALOG.snapshot();
+		if (items == null) return null;
 		JsonObject direct = items.get(itemId);
 		if (direct != null) {
 			return direct;
@@ -65,57 +44,17 @@ public final class HypixelItemsCache {
 	}
 
 	public static java.util.Collection<JsonObject> allItems() {
-		return items.values();
+		Map<String, JsonObject> items = CATALOG.snapshot();
+		return items == null ? java.util.List.of() : items.values();
 	}
 
-	private static void refreshSafely() {
-		if (!IN_FLIGHT.compareAndSet(false, true)) {
-			return;
-		}
-		try {
-			refresh(true);
-		} catch (Exception exception) {
-			BetterPV.LOGGER.warn("Failed to refresh Hypixel items: {}", exception.getMessage());
-			if (items.isEmpty() && RETRY_PENDING.compareAndSet(false, true)) {
-				EXECUTOR.schedule(() -> {
-					RETRY_PENDING.set(false);
-					refreshSafely();
-				}, Math.max(RETRY_SECONDS * 1000L, BetterPvSessionAuth.remainingAuthCooldownMillis()), TimeUnit.MILLISECONDS);
-			}
-		} finally {
-			IN_FLIGHT.set(false);
-		}
-	}
-
-	private static void refresh(boolean allowReauth) throws IOException, InterruptedException {
-		HttpRequest.Builder builder = HttpRequest.newBuilder(ITEMS_URI).timeout(TIMEOUT).GET();
-		if (!BetterPvSessionAuth.applyAuthHeaders(builder, ITEMS_URI)) {
-			throw new IOException(BetterPvSessionAuth.userFacingFailure()
-				.orElse("Missing BetterPV credentials for Hypixel items"));
-		}
-		long startedNanos = System.nanoTime();
-		HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-		if (response.statusCode() == 401) {
-			BetterPvSessionAuth.handleUnauthorized(
-				response.request(),
-				response.body(),
-				TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos)
-			);
-			if (allowReauth) {
-				refresh(false);
-				return;
-			}
-			throw new IOException("Hypixel items unauthorized after re-auth");
-		}
-		if (response.statusCode() < 200 || response.statusCode() >= 300) {
-			throw new IOException("Hypixel items HTTP " + response.statusCode());
-		}
-		JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
+	private static Map<String, JsonObject> load(BetterPvSessionAuth.RequestScope scope) throws IOException, InterruptedException {
+		JsonObject root = JsonParser.parseString(ProtectedGet.loadCatalog(ITEMS_URI, TIMEOUT, scope)).getAsJsonObject();
 		JsonArray list = root.has("items") && root.get("items").isJsonArray() ? root.getAsJsonArray("items") : null;
 		if (list == null) {
-			throw new IOException("Hypixel items missing array");
+			throw new ProtectedGet.Failure("Hypixel items missing array", ProtectedGet.Failure.Kind.PERSISTENT, 0L);
 		}
-		Map<String, JsonObject> next = new ConcurrentHashMap<>();
+		Map<String, JsonObject> next = new HashMap<>();
 		for (JsonElement element : list) {
 			if (!element.isJsonObject()) {
 				continue;
@@ -125,9 +64,8 @@ public final class HypixelItemsCache {
 				next.put(item.get("id").getAsString(), item);
 			}
 		}
-		if (!next.isEmpty()) {
-			items = Map.copyOf(next);
-			BetterPV.LOGGER.info("Loaded {} Hypixel item definitions", next.size());
-		}
+		if (next.isEmpty()) throw new ProtectedGet.Failure("Hypixel items array is empty", ProtectedGet.Failure.Kind.PERSISTENT, 0L);
+		BetterPV.LOGGER.info("Loaded {} Hypixel item definitions", next.size());
+		return Map.copyOf(next);
 	}
 }

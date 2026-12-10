@@ -3,7 +3,6 @@ package dev.vy.betterpv.client.networth;
 import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.price.ItemPricer;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 public final class PetWorth {

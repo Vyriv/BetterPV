@@ -1,29 +1,31 @@
 package dev.vy.betterpv.client.api;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import com.mojang.authlib.exceptions.InvalidCredentialsException;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.api.SessionAuthPolicy.RenewOutcome;
+import dev.vy.betterpv.client.api.SessionAuthProtocol.Attempt;
+import dev.vy.betterpv.client.api.SessionAuthProtocol.Credentials;
+import dev.vy.betterpv.client.api.SessionAuthProtocol.Signer;
+import dev.vy.betterpv.client.api.SessionAuthProtocol.Transport;
+import dev.vy.betterpv.client.api.SessionAuthReport.Event;
+import dev.vy.betterpv.client.api.SessionAuthReport.Retry;
+import dev.vy.betterpv.client.api.SessionAuthReport.Stage;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Base64;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
@@ -34,23 +36,16 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 
 /**
- * BetterPV → api.vyriv.dev session proof (JWT only).
+ * BetterPV session proof and renewal for api.vyriv.dev.
  *
  * <p>Minecraft access tokens are used only for the official Mojang/authlib
  * {@link MinecraftSessionService#joinServer} call. They are never sent to
  * api.vyriv.dev / Vyriv / Cloudflare / logging.
  */
 public final class BetterPvSessionAuth {
-	private static final URI AUTH_CHALLENGE_URI = URI.create("https://api.vyriv.dev/hypixel/auth/v2/challenge");
-	private static final URI AUTH_URI = URI.create("https://api.vyriv.dev/hypixel/auth/v2");
-	private static final URI AUTH_REFRESH_URI = URI.create("https://api.vyriv.dev/hypixel/auth/v2/refresh");
-	private static final Duration TIMEOUT = Duration.ofSeconds(12);
-	private static final long REFRESH_SKEW_MILLIS = 60_000L;
-	private static final long TOKEN_EXPIRY_SAFETY_MILLIS = 5_000L;
 	private static final long MOJANG_COOLDOWN_MILLIS = 60_000L;
+	private static final long CONNECTION_WAIT_NANOS = TimeUnit.SECONDS.toNanos(8);
 	private static final SessionAuthConnectionGate CONNECTION_GATE = new SessionAuthConnectionGate(System::nanoTime);
-	private static final HttpClient HTTP = HypixelApiClient.http();
-	private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 	private static final Object LOCK = new Object();
 	private static final ExecutorService AUTH_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "BetterPV-SessionAuth");
@@ -58,51 +53,37 @@ public final class BetterPvSessionAuth {
 		return t;
 	});
 
-	// Only limits Mojang re-proofs. Renewing through the API continues until the session deadline,
-	// so /pv still works after the launcher's token expires mid-game.
-	private static final long REFRESH_WHILE_USED_MILLIS = 30L * 60L * 1000L;
-	private static final ScheduledExecutorService REFRESH_SCHEDULER = Executors.newSingleThreadScheduledExecutor(r -> {
-		Thread t = new Thread(r, "BetterPV-SessionAuthRefresh");
-		t.setDaemon(true);
-		return t;
-	});
+	static volatile SessionAuthProtocol protocol = new SessionAuthProtocol(BetterPvApiEndpoint.base(), BuildVersion.VALUE);
+	static volatile Transport authTransport = request -> SessionAuthProtocol.sendHttp(HypixelApiClient.http(), request);
+	static volatile Signer requestSigner = transcript -> BetterPvInstallKey.load().sign(transcript);
+	static volatile Supplier<UUID> profileIdentity = BetterPvSessionAuth::currentProfileId;
 
-	interface RenewTransport {
-		RenewReply send(HttpRequest request) throws Exception;
+	// Instance identity is the authentication generation, even when the UUID is reused.
+	private record AuthOwner(UUID profileId) {}
+	private static AuthOwner activeOwner;
+	public static final class RequestScope {
+		private volatile long resourceRetryAtNanos;
+
+		private RequestScope() {}
 	}
+	private static RequestScope requestScope;
 
-	interface RequestSigner {
-		String sign(String transcript) throws Exception;
-	}
-
-	record RenewReply(int status, String body, String origin) {
-		static final RenewReply NO_RESPONSE = new RenewReply(-1, "", "none");
-	}
-
-	static volatile RenewTransport renewTransport = request -> {
-		HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-		return new RenewReply(response.statusCode(), response.body() == null ? "" : response.body(), responseOrigin(response));
-	};
-	static volatile RequestSigner requestSigner = transcript -> BetterPvInstallKey.load().sign(transcript);
-
-	private static volatile String cachedJwt;
-	private static volatile long expiresAtMillis;
-	private static volatile long usableUntilMillis;
-	private static volatile UUID cachedProfileId;
-	private static volatile long sessionDeadlineMillis;
-	private static int renewFailures;
+	private static Credentials credentials;
+	private static boolean accessRejected;
+	private static boolean recoveredDuringGrant;
+	private static SessionRenewal renewal;
+	private static Event diagnostic;
+	private static URI failedResource;
+	private static long resourceFailureAtNanos;
 	private static final SessionAuthPolicy.CredentialBackoff CREDENTIAL_BACKOFF = new SessionAuthPolicy.CredentialBackoff();
-	private static volatile long nextMojangAuthAttemptAtMillis;
+	private static long nextMojangAuthAttemptNanos;
 	private static Failure cooldownFailure = Failure.NONE;
-	private static String cooldownDetail = "";
-	private static ScheduledFuture<?> pendingRefresh;
-	private static long refreshGeneration;
-	private static volatile long lastUsedAtMillis;
 	private static CompletableFuture<Optional<String>> inFlight;
 	private static volatile Failure lastFailure = Failure.NONE;
-	private static volatile String lastFailureDetail = "";
 	private static volatile long lastChatNoticeAtMillis;
 	private static volatile String lastChatNotice;
+	private static long lastClockNoticeNanos;
+	private static final URI CLOCK_HELP_URI = URI.create("https://support.microsoft.com/en-us/windows/experience/personalization/set-time-date-and-time-zone-settings-in-windows");
 
 	public enum Failure {
 		NONE(""),
@@ -112,11 +93,17 @@ public final class BetterPvSessionAuth {
 		INVALID_CREDENTIALS("BetterPV could not verify your Minecraft login because it expired during this session. Restart Minecraft from your launcher (sign in again if asked), then use /pv."),
 		MOJANG_RATE_LIMITED("BetterPV authentication is rate-limited by Minecraft. Wait a minute before retrying /pv."),
 		SERVER_CONNECTING("BetterPV authentication will start once your server connection is ready."),
-		SERVER_AUTH_UNAVAILABLE("BetterPV could not authenticate /pv (auth service unavailable)"),
+		SERVER_AUTH_UNAVAILABLE("BetterPV authentication service is unavailable. Try again shortly."),
+		AUTH_PROTOCOL_UNAVAILABLE("BetterPV V3 authentication is unavailable on this API."),
+		AUTH_RATE_LIMITED("BetterPV authentication is rate-limited. Try again shortly."),
+		RESOURCE_RATE_LIMITED("BetterPV profile requests are rate-limited. Try again shortly."),
+		AUTH_RENEWAL_CONFLICT("BetterPV could not recover this session."),
+		ACCESS_RESTRICTED("BetterPV API access is restricted."),
 		AUTH_COOLDOWN("BetterPV authentication is paused. Wait a minute before retrying /pv."),
 		AUTH_REJECTED("BetterPV could not authenticate /pv (session proof rejected)"),
+		CLOCK_OUT_OF_SYNC("Your system clock is out of sync"),
 		AUTH_HTTP("BetterPV could not authenticate /pv (auth HTTP error)"),
-		MISSING_JWT("BetterPV could not authenticate /pv (missing JWT)");
+		ACCESS_UNAVAILABLE("BetterPV could not obtain API access. Try again shortly.");
 
 		private final String userMessage;
 
@@ -134,104 +121,119 @@ public final class BetterPvSessionAuth {
 
 	public static void invalidate() {
 		synchronized (LOCK) {
-			invalidateLocked();
+			observeOwnerLocked();
+			invalidateGenerationLocked();
 		}
 	}
 
-	private static void invalidateLocked() {
-		cachedJwt = null;
-		expiresAtMillis = 0L;
-		usableUntilMillis = 0L;
-		cachedProfileId = null;
-		sessionDeadlineMillis = 0L;
-		// Never detach an active attempt or clear its cooldown.
-		cancelRefreshLocked();
+	private static void invalidateGenerationLocked() {
+		CONNECTION_GATE.signalWaiters();
+		clearTokenLocked();
+		inFlight = null;
+		diagnostic = null;
+		failedResource = null;
+		lastFailure = Failure.NONE;
+		if (activeOwner != null) {
+			activeOwner = new AuthOwner(activeOwner.profileId());
+			requestScope = new RequestScope();
+		}
 	}
 
-	/** Ignore late 401s for an older JWT; preserve the shared authentication attempt. */
-	public static void invalidate(HttpRequest rejectedRequest) {
-		handleUnauthorized(rejectedRequest, "{\"cause\":\"unauthorized\"}");
+	private static void clearTokenLocked() {
+		credentials = null;
+		accessRejected = false;
+		recoveredDuringGrant = false;
+		renewal = null;
 	}
 
-	/**
-	 * Handles a resource 401 without assuming every request-proof failure invalidates the JWT.
-	 * Returns true only when the rejected request used and invalidated the current token.
-	 */
-	public static boolean handleUnauthorized(HttpRequest rejectedRequest, String responseBody) {
-		return handleUnauthorized(rejectedRequest, responseBody, -1L);
-	}
-
-	public static boolean handleUnauthorized(
-		HttpRequest rejectedRequest,
-		String responseBody,
-		long elapsedMillis
-	) {
+	static boolean handleResourceFailure(RequestScope scope, HttpResponse<?> response, String responseBody, long elapsedMillis, int attempt) {
 		String cause = unauthorizedCause(responseBody);
-		boolean invalidatingCause = invalidatesSession(cause);
-		boolean currentToken;
-		boolean invalidated = false;
-		long validForMillis;
-		long cooldownMillis;
+		boolean invalidatesAccess = response.statusCode() == 401 && invalidatesSession(cause);
 		synchronized (LOCK) {
-			String authorization = rejectedRequest == null
-				? ""
-				: rejectedRequest.headers().firstValue("Authorization").orElse("");
-			currentToken = cachedJwt != null && authorization.equals("Bearer " + cachedJwt);
-			validForMillis = Math.max(0L, expiresAtMillis - System.currentTimeMillis());
-			cooldownMillis = remainingAuthCooldownMillis();
-			if (currentToken && invalidatingCause) {
-				invalidateLocked();
-				invalidated = true;
-			} else if (currentToken) {
-				setFailure(Failure.AUTH_REJECTED, "resource 401 cause=" + cause);
+			if (!isCurrent(scope) || !usedCurrentAccess(response.request())) return false;
+			if (invalidatesAccess) accessRejected = true;
+			if (ProtectedGet.localRateLimit(response)) {
+				long delay = Math.min(60_000L, ProtectedGet.retryAfterMillis(response));
+				if (delay > 0L) {
+					long now = protocol.nowNanos();
+					if (delay > cooldownMillis(scope.resourceRetryAtNanos, now)) {
+						scope.resourceRetryAtNanos = now + TimeUnit.MILLISECONDS.toNanos(delay);
+					}
+				}
 			}
+			Failure failure = response.statusCode() == 426 ? Failure.AUTH_PROTOCOL_UNAVAILABLE : switch (cause) {
+				case "request_timestamp_out_of_window" -> Failure.CLOCK_OUT_OF_SYNC;
+				case "access_restricted", "session_access_denied" -> Failure.ACCESS_RESTRICTED;
+				case "auth_upgrade_required" -> Failure.AUTH_PROTOCOL_UNAVAILABLE;
+				default -> response.statusCode() == 429 ? Failure.RESOURCE_RATE_LIMITED
+					: response.statusCode() >= 500 ? Failure.SERVER_AUTH_UNAVAILABLE : Failure.AUTH_REJECTED;
+			};
+			failedResource = response.request().uri();
+			resourceFailureAtNanos = System.nanoTime();
+			lastFailure = failure;
+			diagnostic = new Event(Stage.RESOURCE, cause, response.statusCode(), elapsedMillis, attempt,
+				invalidatesAccess ? Retry.RETAINED_FOR_LATER : Retry.NOT_APPLICABLE,
+				SessionAuthProtocol.safeId(response.request().headers().firstValue("X-BetterPV-Correlation-ID").orElse("")),
+				ProtectedGet.serverRequestId(response));
+			return invalidatesAccess;
 		}
-		String correlationId = rejectedRequest == null
-			? "none"
-			: rejectedRequest.headers().firstValue("X-BetterPV-Correlation-ID").orElse("none");
-		BetterPV.LOGGER.warn(
-			"BetterPV auth correlationId={} stage=resource_unauthorized elapsedMs={} httpStatus=401 cause={} currentToken={} action={} tokenValidForMs={} proofCooldownMs={}",
-			correlationId,
-			elapsedMillis < 0L ? "unknown" : elapsedMillis,
-			cause,
-			currentToken,
-			invalidated ? "invalidate" : currentToken ? "preserve" : "ignore_stale",
-			validForMillis,
-			cooldownMillis
-		);
-		return invalidated;
+	}
+
+	static void handleResourceSuccess(RequestScope scope, HttpRequest request, long startedNanos) {
+		if (lastFailure == Failure.NONE) return;
+		synchronized (LOCK) {
+			if (!isCurrent(scope) || lastFailure == Failure.NONE || diagnostic == null || diagnostic.stage() != Stage.RESOURCE
+				|| startedNanos - resourceFailureAtNanos < 0L || !request.uri().equals(failedResource) || !usedCurrentAccess(request)) return;
+			BetterPV.LOGGER.debug("BetterPV resource auth failure resolved; status={} cause={} correlationId={} serverRequestId={}",
+				diagnostic.status(), diagnostic.reason(), diagnostic.correlationId(), diagnostic.serverRequestId());
+			diagnostic = null;
+			failedResource = null;
+			lastFailure = Failure.NONE;
+		}
+	}
+
+	private static boolean usedCurrentAccess(HttpRequest request) {
+		return credentials != null && request.headers().firstValue("Authorization")
+			.filter((SessionAuthProtocol.ACCESS + " " + credentials.access())::equals).isPresent();
 	}
 
 	static String unauthorizedCause(String responseBody) {
-		if (responseBody == null || responseBody.isBlank()) {
-			return "unknown";
-		}
-		try {
-			JsonObject root = JsonParser.parseString(responseBody).getAsJsonObject();
-			if (root.has("cause") && root.get("cause").isJsonPrimitive()) {
-				String cause = root.get("cause").getAsString();
-				if (cause != null && cause.matches("[A-Za-z0-9_]{1,80}")) {
-					return cause.toLowerCase(Locale.ROOT);
-				}
-			}
-		} catch (RuntimeException ignored) {
-		}
-		return "unknown";
+		return SessionAuthPolicy.responseCause(responseBody);
 	}
 
 	static boolean invalidatesSession(String cause) {
-		return "unauthorized".equals(cause)
-			|| "session_revoked_or_expired".equals(cause)
-			|| "auth_v1_disabled".equals(cause);
+		return "unauthorized".equals(cause) || "session_revoked_or_expired".equals(cause);
 	}
 
-	public static long remainingAuthCooldownMillis() {
-		return Math.max(0L, nextMojangAuthAttemptAtMillis - System.currentTimeMillis());
+	private static Component clockFailChat(String report) {
+		return Component.literal("[BetterPV] Profile lookup failed: your system clock is out of sync. ")
+				.append(Component.literal("[How to fix]").setStyle(Style.EMPTY
+					.withColor(0x55FFFF).withUnderlined(true)
+					.withClickEvent(new ClickEvent.OpenUrl(CLOCK_HELP_URI))))
+			.append(" ").append(reportLink(report));
 	}
 
-	/** True when an authenticated resource request can go out now without forcing a new Mojang proof. */
-	public static boolean canFetchResources() {
-		return SessionAuthPolicy.resourceFetchAllowed(isTokenValid(), remainingAuthCooldownMillis());
+	private static long remainingAuthCooldownMillis() {
+		return cooldownMillis(nextMojangAuthAttemptNanos, protocol.nowNanos());
+	}
+
+	static long resourceAuthCooldownMillis(RequestScope scope) {
+		synchronized (LOCK) {
+			if (!isCurrent(scope) || isTokenValid()) return 0L;
+			if (!canRenew()) return remainingAuthCooldownMillis();
+			return renewal == null ? 0L : cooldownMillis(renewal.retryAt, protocol.nowNanos());
+		}
+	}
+
+	static long resourceRateLimitMillis(RequestScope scope) {
+		if (scope == null) return 0L;
+		long until = scope.resourceRetryAtNanos;
+		return until == 0L || !isCurrent(scope) ? 0L : cooldownMillis(until, protocol.nowNanos());
+	}
+
+	private static long cooldownMillis(long deadline, long now) {
+		long remaining = deadline - now;
+		return deadline != 0L && remaining > 0L ? TimeUnit.NANOSECONDS.toMillis(remaining - 1L) + 1L : 0L;
 	}
 
 	private static boolean cooldownActive() {
@@ -240,7 +242,7 @@ public final class BetterPvSessionAuth {
 			if (remaining > 0L && cooldownFailure == Failure.INVALID_CREDENTIALS
 				&& !CREDENTIAL_BACKOFF.appliesTo(currentCredentialKey())) {
 				BetterPV.LOGGER.info("BetterPV Minecraft login changed; session proof may resume");
-				nextMojangAuthAttemptAtMillis = 0L;
+				nextMojangAuthAttemptNanos = 0L;
 				remaining = 0L;
 			}
 			if (remaining > 0L) {
@@ -249,38 +251,31 @@ public final class BetterPvSessionAuth {
 				// be replaced with AUTH_COOLDOWN on the next caller.
 				if (lastFailure == Failure.NONE || lastFailure == Failure.AUTH_COOLDOWN
 					|| lastFailure == cooldownFailure) {
-					setFailure(cooldownFailure, cooldownDetail);
+					lastFailure = cooldownFailure;
 				}
 				BetterPV.LOGGER.debug("BetterPV session auth skipped; cooldown active for {}ms", remaining);
 				return true;
 			}
-			if (nextMojangAuthAttemptAtMillis != 0L) {
+			if (nextMojangAuthAttemptNanos != 0L) {
 				BetterPV.LOGGER.info("BetterPV session auth cooldown expired; authentication may resume");
-				nextMojangAuthAttemptAtMillis = 0L;
+				nextMojangAuthAttemptNanos = 0L;
 			}
 			return false;
 		}
 	}
 
-	private static void pauseAuth(Failure failure, String detail) {
-		pauseAuth(failure, detail, MOJANG_COOLDOWN_MILLIS);
+	private static void pauseAuth(Failure failure, long pauseMillis) {
+		nextMojangAuthAttemptNanos = protocol.nowNanos() + TimeUnit.MILLISECONDS.toNanos(pauseMillis);
+		cooldownFailure = failure;
+		lastFailure = failure;
 	}
 
-	private static void pauseAuth(Failure failure, String detail, long pauseMillis) {
+	private static void setFailure(AuthOwner owner, Failure failure, Stage stage) {
 		synchronized (LOCK) {
-			nextMojangAuthAttemptAtMillis = System.currentTimeMillis() + pauseMillis;
-			cooldownFailure = failure;
-			cooldownDetail = detail;
-			setFailure(failure, detail);
+			if (!ownsLocked(owner)) return;
+			lastFailure = failure;
+			diagnostic = Event.local(stage, failure);
 		}
-		if (failure == Failure.MOJANG_RATE_LIMITED) {
-			BetterPV.LOGGER.warn("BetterPV Minecraft session auth rate-limited; pausing Mojang auth for 60s");
-		}
-	}
-
-	private static void setFailure(Failure failure, String detail) {
-		lastFailure = failure == null ? Failure.NONE : failure;
-		lastFailureDetail = detail == null ? "" : detail.trim();
 	}
 
 	public static Failure lastFailure() {
@@ -288,77 +283,156 @@ public final class BetterPvSessionAuth {
 	}
 
 	/** User-facing reason when JWT auth is unavailable; empty when OK. */
-	public static Optional<String> userFacingFailure() {
-		Failure failure = lastFailure();
-		if (failure == Failure.NONE || failure.userMessage().isBlank()) {
-			return Optional.empty();
-		}
-		return Optional.of(failure.userMessage());
+	/** Applies the V3 access token and proof of possession. */
+	public static boolean applyAuthHeaders(HttpRequest.Builder builder, URI uri) {
+		return applyAuthHeaders(builder, uri, requestScope(), null, UUID.randomUUID().toString());
 	}
 
-	/** Applies the v2 bearer token and proof of possession. */
-	public static boolean applyAuthHeaders(HttpRequest.Builder builder, URI uri) {
-		Optional<String> bearer = ensureBearerToken();
-		if (bearer.isPresent()) {
+	public static RequestScope requestScope() {
+		synchronized (LOCK) {
+			observeOwnerLocked();
+			return requestScope;
+		}
+	}
+
+	public static boolean isCurrent(RequestScope scope) {
+		return scope != null && scope == requestScope();
+	}
+
+	static boolean hasReplacement(RequestScope scope, HttpRequest rejected) {
+		synchronized (LOCK) {
+			return isCurrent(scope) && isTokenValid()
+				&& !usedCurrentAccess(rejected);
+		}
+	}
+
+	static boolean applyAuthHeaders(HttpRequest.Builder builder, URI uri, RequestScope scope, ProtectedGet.Budget budget, String correlation) {
+		AuthOwner owner;
+		CompletableFuture<Optional<String>> future;
+		synchronized (LOCK) {
+			owner = observeOwnerLocked();
+			if (scope != requestScope) return false;
+			if (owner == null) {
+				recordMissingSessionLocked(correlation);
+				return false;
+			}
+			future = isTokenValid() ? null : requestTokenLocked(owner);
+		}
+		if (future != null) {
 			try {
-				signRequest(builder, "GET", uri, bearer.get(), UUID.randomUUID().toString());
-				return true;
-			} catch (Exception exception) {
-				BetterPV.LOGGER.warn("BetterPV request proof failed", exception);
-				setFailure(Failure.AUTH_HTTP, "request proof failed");
+				var bearer = budget == null ? future.join() : future.get(budget.remainingNanos(true), TimeUnit.NANOSECONDS);
+				if (bearer.isEmpty()) {
+					synchronized (LOCK) {
+						if (ownsLocked(owner) && lastFailure == Failure.NONE) setFailure(owner, Failure.ACCESS_UNAVAILABLE, Stage.LOCAL);
+					}
+					return false;
+				}
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+				return false;
+			} catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException exception) {
+				// Other callers can still be waiting for this shared authentication attempt.
 				return false;
 			}
 		}
-		if (lastFailure == Failure.NONE) {
-			lastFailure = Failure.MISSING_JWT;
+		try {
+			return signAccess(owner, builder, uri, correlation);
+		} catch (Exception exception) {
+			setFailure(owner, Failure.AUTH_HTTP, Stage.LOCAL);
+			return false;
 		}
-		return false;
 	}
 
-	private static void signRequest(HttpRequest.Builder builder, String method, URI uri, String token, String correlationId)
-		throws Exception {
-		String timestamp = Long.toString(Instant.now().getEpochSecond());
-		byte[] nonceBytes = new byte[18];
-		RANDOM.nextBytes(nonceBytes);
-		String nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes);
-		String path = uri.getRawPath();
-		if (uri.getRawQuery() != null && !uri.getRawQuery().isBlank()) path += "?" + uri.getRawQuery();
-		String signature = requestSigner.sign(requestTranscript(method, path, timestamp, nonce, token));
-		builder.header("Authorization", "Bearer " + token)
-			.header("X-BetterPV-Timestamp", timestamp)
-			.header("X-BetterPV-Nonce", nonce)
-			.header("X-BetterPV-Signature", signature)
-			.header("X-BetterPV-Correlation-ID", correlationId);
+	static boolean applyCachedAuthHeaders(HttpRequest.Builder builder, URI uri, RequestScope scope, String correlation) {
+		AuthOwner owner;
+		synchronized (LOCK) {
+			owner = observeOwnerLocked();
+			if (scope == null || scope != requestScope || !isTokenValid()) return false;
+		}
+		try {
+			return signAccess(owner, builder, uri, correlation);
+		} catch (Exception exception) {
+			return false;
+		}
 	}
 
-	/** Posts a throttled in-game chat line for the current auth failure. */
-	public static void notifyPlayerIfNeeded() {
-		Failure failure = lastFailure();
-		if (failure == Failure.NONE) {
-			return;
+	private static boolean signAccess(AuthOwner owner, HttpRequest.Builder builder, URI uri, String correlation) throws Exception {
+		Credentials current;
+		synchronized (LOCK) {
+			if (!ownsLocked(owner) || !isTokenValid()) return false;
+			current = credentials;
 		}
+		var proof = protocol.access(uri, current.access(), correlation, requestSigner);
+		synchronized (LOCK) {
+			// The previous access JWT remains usable during a normal rotation.
+			if (!ownsLocked(owner) || credentials == null || !current.hasAccess(protocol.nowNanos()) || (credentials == current && accessRejected)) return false;
+			proof.apply(builder);
+			return true;
+		}
+	}
+
+	private static final class BuildVersion {
+		private static final String VALUE = sanitizedBuild();
+
+		private static String sanitizedBuild() {
+			String version = modVersion().replaceAll("[^a-zA-Z0-9.+-]", "");
+			return version.substring(0, Math.min(32, version.length()));
+		}
+	}
+
+	/** Reports a current failure for this resource or a shared authentication failure in the same scope. */
+	static Optional<String> reportFailure(RequestScope scope, URI resource, long startedNanos, boolean authorizationUnavailable) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null || mc.gui == null) {
-			return;
+		Failure failure;
+		Event reported;
+		String report;
+		synchronized (LOCK) {
+			observeOwnerLocked();
+			failure = lastFailure;
+			reported = diagnostic;
+			if (scope != requestScope || failure == Failure.NONE) return Optional.empty();
+			if (reported != null && reported.stage() == Stage.RESOURCE) {
+				if (!resource.equals(failedResource) || resourceFailureAtNanos - startedNanos < 0L) return Optional.empty();
+			} else if (!authorizationUnavailable && isTokenValid()) {
+				return Optional.empty();
+			}
+			if (mc == null || mc.gui == null || !shouldNotifyLocked(failure)) return Optional.of(failure.userMessage());
+			report = copyableReport(failure);
+		}
+		mc.execute(() -> {
+			synchronized (LOCK) {
+				observeOwnerLocked();
+				if (scope == requestScope && failure == lastFailure && reported == diagnostic && mc.gui != null) {
+					mc.gui.hud.getChat().addClientSystemMessage(failure == Failure.CLOCK_OUT_OF_SYNC
+						? clockFailChat(report) : authFailChat(report, failure));
+				}
+			}
+		});
+		return Optional.of(failure.userMessage());
+	}
+
+	private static boolean shouldNotifyLocked(Failure failure) {
+		if (failure == Failure.CLOCK_OUT_OF_SYNC) {
+			long now = System.nanoTime();
+			if (lastClockNoticeNanos != 0L && now - lastClockNoticeNanos < TimeUnit.SECONDS.toNanos(15)) return false;
+			lastClockNoticeNanos = now;
+			return true;
 		}
 		long now = System.currentTimeMillis();
-		String noticeKey = failure.name();
-		if (noticeKey.equals(lastChatNotice) && now - lastChatNoticeAtMillis < 15_000L) {
-			return;
-		}
-		lastChatNotice = noticeKey;
+		if (failure.name().equals(lastChatNotice) && now - lastChatNoticeAtMillis < 15_000L) return false;
+		lastChatNotice = failure.name();
 		lastChatNoticeAtMillis = now;
-		String report = copyableReport(mc, failure);
-		mc.execute(() -> {
-			if (mc.gui == null) {
-				return;
-			}
-			mc.gui.hud.getChat().addClientSystemMessage(authFailChat(report, failure));
-		});
+		return true;
 	}
 
 	private static Component authFailChat(String report, Failure failure) {
-		Component copyHint = Component.literal("Click to copy a report to DM Vyriv")
+		return Component.literal(failure.userMessage() + " ")
+			.setStyle(Style.EMPTY.withColor(0xFFAAAAAA))
+			.append(reportLink(report));
+	}
+
+	private static Component reportLink(String report) {
+		return Component.literal("Click to copy a report to DM Vyriv")
 			.setStyle(Style.EMPTY
 				.withColor(0xFFD36A)
 				.withUnderlined(true)
@@ -366,22 +440,15 @@ public final class BetterPvSessionAuth {
 				.withHoverEvent(new HoverEvent.ShowText(
 					Component.literal("Click to copy, then paste it to Vyriv on Discord")
 				)));
-		return Component.literal(failure.userMessage() + " ")
-			.setStyle(Style.EMPTY.withColor(0xFFAAAAAA))
-			.append(copyHint);
 	}
 
-	private static String copyableReport(Minecraft mc, Failure failure) {
-		User user = mc.getUser();
-		String name = user != null && user.getName() != null ? user.getName() : "?";
-		String uuid = user != null && user.getProfileId() != null ? user.getProfileId().toString() : "?";
-		String detail = lastFailureDetail == null || lastFailureDetail.isBlank() ? "" : "\ndetail: " + lastFailureDetail;
-		return "BetterPV /pv auth failed"
-			+ "\nname: " + name
-			+ "\nuuid: " + uuid
-			+ "\nreason: " + failure.name()
-			+ detail
-			+ "\nmod: " + modVersion();
+	private static String copyableReport(Failure failure) {
+		synchronized (LOCK) {
+			String minecraft = FabricLoader.getInstance().getModContainer("minecraft")
+				.map(container -> container.getMetadata().getVersion().getFriendlyString()).orElse("unavailable");
+			return SessionAuthReport.format(modVersion(), minecraft, failure, diagnostic, credentials,
+				accessRejected, renewal, recoveredDuringGrant, protocol.nowNanos(), ManagementFactory.getRuntimeMXBean().getUptime());
+		}
 	}
 
 	private static String modVersion() {
@@ -390,100 +457,93 @@ public final class BetterPvSessionAuth {
 			.orElse("unknown");
 	}
 
-	/**
-	 * Non-blocking warm of the session JWT once a real Minecraft login is present.
-	 * Reuses in-flight auth; no-ops when a usable JWT is already cached.
-	 */
-	public static void prefetchAsync() {
-		requestToken(false);
-	}
-
-	/** Non-blocking; concurrent consumers share one attempt. */
+	/** Starts authentication for a resource consumer and shares pending work with concurrent callers. */
 	public static CompletableFuture<Optional<String>> bearerTokenAsync() {
-		lastUsedAtMillis = System.currentTimeMillis();
-		return requestToken(false);
-	}
-
-	private static CompletableFuture<Optional<String>> requestToken(boolean refresh) {
 		synchronized (LOCK) {
-			dropTokenForOtherAccountLocked();
-			SessionAuthPolicy.Action action = SessionAuthPolicy.nextAction(
-				isTokenValid(), refresh, sessionDeadlineMillis - System.currentTimeMillis());
-			if (action == SessionAuthPolicy.Action.USE_CACHED) {
-				setFailure(Failure.NONE, "");
-				return CompletableFuture.completedFuture(Optional.of(cachedJwt));
-			}
-			if (inFlight != null && !inFlight.isDone()) return inFlight;
-			boolean renew = action == SessionAuthPolicy.Action.RENEW;
-			if (!renew && cooldownActive()) return CompletableFuture.completedFuture(Optional.empty());
-			inFlight = CompletableFuture.supplyAsync(
-					renew ? BetterPvSessionAuth::renewOnce : BetterPvSessionAuth::authenticateOnce, AUTH_EXECUTOR)
-				.exceptionally(error -> {
-					BetterPV.LOGGER.warn("BetterPV session auth failed", error);
-					setFailure(Failure.AUTH_HTTP, "Unexpected session authentication failure");
-					return Optional.empty();
-				});
-			return inFlight;
+			return requestTokenLocked(observeOwnerLocked());
 		}
 	}
 
-	/** Blocking; call only from worker threads, never the render thread. */
-	public static Optional<String> ensureBearerToken() {
-		return bearerTokenAsync().join();
-	}
-
-	private static void cancelRefreshLocked() {
-		refreshGeneration++;
-		if (pendingRefresh != null) pendingRefresh.cancel(false);
-		pendingRefresh = null;
-	}
-
-	// Only one pending refresh, and only while BetterPV is in use.
-	private static void scheduleRefresh() {
+	static CompletableFuture<Optional<String>> bearerTokenAsync(RequestScope scope) {
 		synchronized (LOCK) {
-			long delayMillis = Math.max(30_000L, usableUntilMillis - System.currentTimeMillis());
-			scheduleRefreshLocked(delayMillis);
+			AuthOwner owner = observeOwnerLocked();
+			return scope == requestScope ? requestTokenLocked(owner) : CompletableFuture.completedFuture(Optional.empty());
 		}
 	}
 
-	private static void scheduleRefreshLocked(long delayMillis) {
-		cancelRefreshLocked();
-		long generation = refreshGeneration;
-		pendingRefresh = REFRESH_SCHEDULER.schedule(() -> {
-			synchronized (LOCK) {
-				if (generation != refreshGeneration) return;
-				pendingRefresh = null;
-				boolean renewable = isTokenValid()
-					&& sessionDeadlineMillis - System.currentTimeMillis() >= SessionAuthPolicy.MIN_RENEWABLE_MILLIS;
-				if (!renewable && System.currentTimeMillis() - lastUsedAtMillis > REFRESH_WHILE_USED_MILLIS) return;
-				long cooldownMillis = renewable ? 0L : remainingAuthCooldownMillis();
-				if (cooldownMillis > 0L) {
-					BetterPV.LOGGER.info(
-						"BetterPV session refresh deferred proofCooldownMs={} tokenValidForMs={}",
-						cooldownMillis,
-						Math.max(0L, expiresAtMillis - System.currentTimeMillis())
-					);
-					scheduleRefreshLocked(cooldownMillis + 250L);
-					return;
+	private static CompletableFuture<Optional<String>> requestTokenLocked(AuthOwner owner) {
+		if (owner == null) {
+			if (lastFailure != Failure.MISSING_SESSION) recordMissingSessionLocked("");
+			return CompletableFuture.completedFuture(Optional.empty());
+		}
+		if (isTokenValid()) {
+			return CompletableFuture.completedFuture(Optional.of(credentials.access()));
+		}
+		if (inFlight != null && !inFlight.isDone()) return inFlight;
+		boolean renew = canRenew();
+		if (!renew && credentials != null) clearTokenLocked();
+		if (renew ? renewal != null && !renewal.maySend(protocol.nowNanos()) : cooldownActive()) {
+			return CompletableFuture.completedFuture(Optional.empty());
+		}
+		inFlight = CompletableFuture.supplyAsync(() -> {
+			try {
+				Optional<String> result = renew ? renewOnce(owner) : authenticateOnce(owner);
+				synchronized (LOCK) {
+					return ownsLocked(owner) ? result : Optional.empty();
 				}
-				requestToken(true);
+			} catch (RuntimeException error) {
+				setFailure(owner, Failure.AUTH_HTTP, Stage.LOCAL);
+				return Optional.empty();
 			}
-		}, Math.max(1L, delayMillis), TimeUnit.MILLISECONDS);
+		}, AUTH_EXECUTOR);
+		return inFlight;
+	}
+
+	private static void recordMissingSessionLocked(String correlation) {
+		lastFailure = Failure.MISSING_SESSION;
+		diagnostic = new Event(Stage.LOCAL, lastFailure.name(), -1, -1L, 0, Retry.NOT_APPLICABLE,
+			SessionAuthProtocol.safeId(correlation), "unavailable");
 	}
 
 	private static boolean isTokenValid() {
-		return cachedJwt != null && !cachedJwt.isBlank()
-			&& System.currentTimeMillis() < expiresAtMillis - TOKEN_EXPIRY_SAFETY_MILLIS;
+		return credentials != null && !accessRejected && credentials.hasAccess(protocol.nowNanos());
+	}
+
+	private static boolean canRenew() {
+		return credentials != null && credentials.canRenew(protocol.nowNanos());
+	}
+
+	private static Optional<String> usableAccessLocked() {
+		return isTokenValid() ? Optional.of(credentials.access()) : Optional.empty();
 	}
 
 	// Account switchers can replace the Minecraft user mid-game; never send one account's JWT for another.
-	private static void dropTokenForOtherAccountLocked() {
-		UUID owner = cachedProfileId;
-		if (cachedJwt == null || owner == null) return;
-		UUID current = currentProfileId();
-		if (current == null || current.equals(owner)) return;
-		BetterPV.LOGGER.info("BetterPV Minecraft account changed; dropping the previous account's session token");
-		invalidateLocked();
+	private static AuthOwner observeOwnerLocked() {
+		UUID current = profileIdentity.get();
+		if (Objects.equals(current, activeOwner == null ? null : activeOwner.profileId())) return activeOwner;
+		CONNECTION_GATE.signalWaiters();
+		clearTokenLocked();
+		inFlight = null;
+		nextMojangAuthAttemptNanos = 0L;
+		cooldownFailure = Failure.NONE;
+		CREDENTIAL_BACKOFF.reset();
+		lastFailure = Failure.NONE;
+		diagnostic = null;
+		failedResource = null;
+		lastChatNotice = null;
+		activeOwner = current == null ? null : new AuthOwner(current);
+		requestScope = current == null ? null : new RequestScope();
+		return activeOwner;
+	}
+
+	private static boolean ownsLocked(AuthOwner owner) {
+		return observeOwnerLocked() == owner && owner != null;
+	}
+
+	private static boolean owns(AuthOwner owner) {
+		synchronized (LOCK) {
+			return ownsLocked(owner);
+		}
 	}
 
 	private static UUID currentProfileId() {
@@ -498,389 +558,256 @@ public final class BetterPvSessionAuth {
 		return user == null ? null : SessionAuthPolicy.credentialKey(user.getProfileId(), user.getAccessToken());
 	}
 
-	private static void installTokenLocked(String token, long expiresInSeconds, long sessionExpiresInSeconds, UUID profileId) {
-		long now = System.currentTimeMillis();
-		cachedJwt = token;
-		expiresAtMillis = now + (expiresInSeconds * 1000L);
-		usableUntilMillis = expiresAtMillis - Math.min(REFRESH_SKEW_MILLIS, expiresInSeconds * 1000L / 2L);
-		cachedProfileId = profileId;
-		sessionDeadlineMillis = sessionExpiresInSeconds > 0L ? now + (sessionExpiresInSeconds * 1000L) : 0L;
-		renewFailures = 0;
-		scheduleRefresh();
+	private static void installCredentialsLocked(Credentials next) {
+		credentials = next;
+		accessRejected = false;
+		renewal = null;
+		lastFailure = Failure.NONE;
 	}
 
-	private static long positiveLong(JsonObject root, String key, long fallback) {
-		return root.has(key) && root.get(key).isJsonPrimitive() ? Math.max(1L, root.get(key).getAsLong()) : fallback;
+	private static Optional<String> renewOnce(AuthOwner owner) {
+		// Recovering an expired access JWT can require one fresh rotation of its successor.
+		for (int hop = 0; hop < 2; hop++) {
+			Credentials source;
+			SessionRenewal operation;
+			synchronized (LOCK) {
+				if (!ownsLocked(owner)) return Optional.empty();
+				if (!canRenew()) return usableAccessLocked();
+				source = credentials;
+				if (renewal == null) renewal = new SessionRenewal();
+				operation = renewal;
+				operation.attempts++;
+			}
+			String correlation = UUID.randomUUID().toString();
+			HttpRequest request;
+			try {
+				request = protocol.renewal(owner.profileId(), source.renewal(), operation.operationId, correlation, requestSigner);
+			} catch (Exception exception) {
+				synchronized (LOCK) {
+					if (!ownsLocked(owner)) return Optional.empty();
+					operation.defer(RenewOutcome.PROOF_REJECTED, 0L, protocol.nowNanos(), source.grantDeadline());
+					lastFailure = Failure.AUTH_HTTP;
+					diagnostic = Event.local(Stage.RENEWAL, lastFailure);
+					return usableAccessLocked();
+				}
+			}
+			synchronized (LOCK) {
+				if (!ownsLocked(owner) || !source.canRenew(protocol.nowNanos())) return Optional.empty();
+			}
+			Attempt attempt = protocol.send(request, authTransport);
+			RenewOutcome outcome = SessionAuthPolicy.classifyRenewal(attempt);
+			Credentials next = null;
+			if (outcome == RenewOutcome.RENEWED) {
+				try {
+					next = SessionAuthProtocol.parseCredentials(attempt, owner.profileId(), source.publicKey(), source);
+				} catch (RuntimeException invalid) {
+					outcome = RenewOutcome.INCOMPLETE;
+				}
+			}
+			synchronized (LOCK) {
+				if (!ownsLocked(owner) || credentials != source || renewal != operation) return Optional.empty();
+				if (next == null) return failedRenewalLocked(source, operation, attempt, outcome, correlation);
+				installCredentialsLocked(next);
+				recoveredDuringGrant |= next.recovered();
+				Retry result = next.recovered() ? Retry.RECOVERED : Retry.ROTATED;
+				diagnostic = Event.attempt(Stage.RENEWAL, "success", attempt, operation.attempts, result, correlation);
+				if (!isTokenValid() && next.recovered() && canRenew() && hop == 0) continue;
+			}
+			synchronized (LOCK) {
+				return ownsLocked(owner) ? usableAccessLocked() : Optional.empty();
+			}
+		}
+		return Optional.empty();
 	}
 
-	/** Swaps the current JWT for a new one through the API. Falls back to a Mojang proof only when it must. */
-	private static Optional<String> renewOnce() {
-		String source;
-		UUID profileId;
+	private static Optional<String> failedRenewalLocked(Credentials source, SessionRenewal operation, Attempt attempt,
+		RenewOutcome outcome, String correlation) {
+		long now = protocol.nowNanos();
+		Retry retry = Retry.STOPPED;
+		Failure failure = switch (outcome) {
+			case CLOCK -> Failure.CLOCK_OUT_OF_SYNC;
+			case RATE_LIMITED -> Failure.AUTH_RATE_LIMITED;
+			case CONTENTION, SERVER_UNAVAILABLE -> Failure.SERVER_AUTH_UNAVAILABLE;
+			case UNSUPPORTED -> Failure.AUTH_PROTOCOL_UNAVAILABLE;
+			case CONFLICT -> Failure.AUTH_RENEWAL_CONFLICT;
+			case BLOCKED -> Failure.ACCESS_RESTRICTED;
+			case GRANT_ENDED, PROOF_REJECTED -> Failure.AUTH_REJECTED;
+			default -> Failure.AUTH_HTTP;
+		};
+		long retryAfter = attempt.retryAfterMillis();
+		if (outcome == RenewOutcome.GRANT_ENDED || outcome == RenewOutcome.BLOCKED) {
+			clearTokenLocked();
+			pauseAuth(failure, Math.max(remainingAuthCooldownMillis(), outcome == RenewOutcome.BLOCKED ? 60_000L : 5_000L));
+		} else {
+			operation.defer(outcome, retryAfter, now, source.grantDeadline());
+			if (outcome != RenewOutcome.CONFLICT) retry = Retry.RETAINED_FOR_LATER;
+		}
+		lastFailure = failure;
+		String reason = switch (outcome) {
+			case CONTENTION -> "server_contention";
+			case UNSUPPORTED -> "unsupported_protocol";
+			default -> attempt.reply() == null ? attempt.delivery().name()
+				: outcome == RenewOutcome.INCOMPLETE ? "invalid_or_incomplete_response"
+				: attempt.reply().cause().equals("unknown") ? outcome.name() : attempt.reply().cause();
+		};
+		diagnostic = Event.attempt(Stage.RENEWAL, reason, attempt, operation.attempts, retry, correlation);
+		BetterPV.LOGGER.info("BetterPV auth stage=renewal reason={} httpStatus={} elapsedMs={} attempt={} retry={} correlationId={} serverRequestId={}",
+			diagnostic.reason(), diagnostic.status(), diagnostic.elapsedMillis(), diagnostic.attempt(), retry,
+			diagnostic.correlationId(), diagnostic.serverRequestId());
+		return usableAccessLocked();
+	}
+
+	private static Optional<String> authenticateOnce(AuthOwner owner) {
 		synchronized (LOCK) {
-			source = isTokenValid() ? cachedJwt : null;
-			profileId = cachedProfileId;
+			if (!ownsLocked(owner) || cooldownActive()) return Optional.empty();
 		}
-		if (source == null) return authenticateOnce();
-		String correlationId = UUID.randomUUID().toString();
-		long startedAtMillis = System.currentTimeMillis();
-		RenewReply reply;
-		try {
-			HttpRequest.Builder builder = HttpRequest.newBuilder(AUTH_REFRESH_URI)
-				.timeout(TIMEOUT)
-				.header("Content-Type", "application/json")
-				.header("Accept", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8));
-			signRequest(builder, "POST", AUTH_REFRESH_URI, source, correlationId);
-			logAuthStage(correlationId, "refresh_request_started", startedAtMillis, null);
-			reply = renewTransport.send(builder.build());
-		} catch (InterruptedException exception) {
-			Thread.currentThread().interrupt();
-			reply = RenewReply.NO_RESPONSE;
-		} catch (Exception exception) {
-			BetterPV.LOGGER.warn("BetterPV session refresh request failed: {}", exception.toString());
-			reply = RenewReply.NO_RESPONSE;
-		}
-		logAuthStage(correlationId, "refresh_response", startedAtMillis, reply.status() > 0 ? reply.status() : null, reply.origin());
-		String cause = unauthorizedCause(reply.body());
-		SessionAuthPolicy.RenewOutcome outcome = SessionAuthPolicy.classifyRenewal(reply.status(), cause);
-		if (outcome == SessionAuthPolicy.RenewOutcome.RENEWED) {
-			try {
-				JsonObject root = JsonParser.parseString(reply.body()).getAsJsonObject();
-				String token = requiredString(root, "token");
-				long expiresInSeconds = positiveLong(root, "expiresIn", 300L);
-				long sessionExpiresInSeconds = positiveLong(root, "sessionExpiresIn", 0L);
-				synchronized (LOCK) {
-					// A new proof or invalidation won the race; keep whatever replaced the source token.
-					if (!source.equals(cachedJwt)) return Optional.ofNullable(isTokenValid() ? cachedJwt : null);
-					installTokenLocked(token, expiresInSeconds, sessionExpiresInSeconds, profileId);
-				}
-				setFailure(Failure.NONE, "");
-				logAuthStage(correlationId, "refresh_succeeded", startedAtMillis, reply.status());
-				return Optional.of(token);
-			} catch (RuntimeException exception) {
-				outcome = SessionAuthPolicy.RenewOutcome.RETRY;
-			}
-		}
-		BetterPV.LOGGER.info(
-			"BetterPV auth correlationId={} stage=refresh_not_renewed outcome={} httpStatus={} cause={}",
-			correlationId, outcome, reply.status() > 0 ? reply.status() : "none", cause
-		);
-		switch (outcome) {
-			case NEEDS_PROOF -> {
-				synchronized (LOCK) {
-					if (source.equals(cachedJwt)) sessionDeadlineMillis = 0L;
-				}
-				return authenticateOnce();
-			}
-			case SESSION_DEAD -> {
-				synchronized (LOCK) {
-					if (source.equals(cachedJwt)) invalidateLocked();
-				}
-				return authenticateOnce();
-			}
-			case BLOCKED -> {
-				synchronized (LOCK) {
-					if (source.equals(cachedJwt)) sessionDeadlineMillis = 0L;
-				}
-				setFailure(Failure.AUTH_REJECTED, "refresh status=" + reply.status() + " cause=" + cause);
-				return Optional.empty();
-			}
-			default -> {
-				synchronized (LOCK) {
-					if (!source.equals(cachedJwt)) return Optional.ofNullable(isTokenValid() ? cachedJwt : null);
-					renewFailures++;
-					long delay = SessionAuthPolicy.renewRetryDelayMillis(
-						renewFailures, expiresAtMillis - System.currentTimeMillis());
-					if (delay > 0L) {
-						scheduleRefreshLocked(delay);
-					} else {
-						BetterPV.LOGGER.warn("BetterPV session refresh gave up after {} attempts; the next /pv needs a new session proof",
-							renewFailures);
-					}
-					return isTokenValid() ? Optional.of(cachedJwt) : Optional.empty();
-				}
-			}
-		}
-	}
-
-	private static Optional<String> authenticateOnce() {
-		if (cooldownActive()) return Optional.empty();
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null) {
-			setFailure(Failure.MISSING_SESSION, "minecraft instance null");
+		User user = mc == null ? null : mc.getUser();
+		if (user == null || user.getName() == null || user.getName().isBlank()) {
+			setFailure(owner, Failure.MISSING_SESSION, Stage.LOCAL);
 			return Optional.empty();
 		}
-
-		User user = mc.getUser();
-		if (user == null) {
-			setFailure(Failure.MISSING_SESSION, "user null");
-			return Optional.empty();
-		}
-
-		String username = user.getName();
-		UUID profileId = user.getProfileId();
+		if (!owner.profileId().equals(user.getProfileId())) return Optional.empty();
 		String accessToken = user.getAccessToken();
-		if (username == null || username.isBlank() || profileId == null || accessToken == null || accessToken.isBlank()) {
-			BetterPV.LOGGER.warn("BetterPV session auth skipped: missing Minecraft user session");
-			setFailure(Failure.MISSING_SESSION, "blank username/uuid/token");
-			return Optional.empty();
-		}
-
 		if (looksLikeOfflineDevSession(accessToken)) {
-			BetterPV.LOGGER.warn(
-				"BetterPV session JWT skipped: Fabric offline token user={}",
-				username
-			);
-			setFailure(Failure.OFFLINE_SESSION, "FabricMC offline token");
+			setFailure(owner, Failure.OFFLINE_SESSION, Stage.LOCAL);
 			return Optional.empty();
 		}
-
-		long connectionGeneration = waitWhileConnecting(mc);
-		if (connectionGeneration < 0L) return Optional.empty();
-		String correlationId = UUID.randomUUID().toString();
-		long authStartedAtMillis = System.currentTimeMillis();
+		long generation = awaitConnection(mc, owner);
+		if (generation < 0L) return Optional.empty();
+		String correlation = UUID.randomUUID().toString();
 		try {
-			BetterPvInstallKey installKey = BetterPvInstallKey.load();
-			String publicKey = installKey.publicKey();
-			String challengeBody = "{\"username\":\"" + escapeJson(username)
-				+ "\",\"publicKey\":\"" + publicKey + "\",\"protocol\":2}";
-			HttpRequest challengeRequest = HttpRequest.newBuilder(AUTH_CHALLENGE_URI)
-				.timeout(TIMEOUT)
-				.header("Content-Type", "application/json")
-				.header("Accept", "application/json")
-				.header("X-BetterPV-Correlation-ID", correlationId)
-				.POST(HttpRequest.BodyPublishers.ofString(challengeBody, StandardCharsets.UTF_8))
-				.build();
-			logAuthStage(correlationId, "challenge_request_started", authStartedAtMillis, null);
-			HttpResponse<String> challengeResponse = HTTP.send(challengeRequest, HttpResponse.BodyHandlers.ofString());
-			logAuthStage(
-				correlationId,
-				"challenge_response",
-				authStartedAtMillis,
-				challengeResponse.statusCode(),
-				responseOrigin(challengeResponse)
-			);
-			if (challengeResponse.statusCode() < 200 || challengeResponse.statusCode() >= 300
-				|| challengeResponse.body() == null || challengeResponse.body().isBlank()) {
-				setFailure(
-					Failure.AUTH_HTTP,
-					"challenge status=" + challengeResponse.statusCode()
-						+ " origin=" + responseOrigin(challengeResponse)
-						+ " correlationId=" + correlationId
-				);
-				return Optional.empty();
-			}
-			JsonObject challenge = JsonParser.parseString(challengeResponse.body()).getAsJsonObject();
-			String challengeId = requiredString(challenge, "challengeId");
-			String serverId = requiredString(challenge, "serverId");
-
-			// Check on the client thread again after the challenge round trip. No network I/O
-			// holds the lifecycle monitor, and vanilla never waits for our proof.
-			if (cooldownActive()) return Optional.empty();
-			if (waitWhileConnecting(mc) != connectionGeneration || !CONNECTION_GATE.beginProof(connectionGeneration)) {
-				setFailure(Failure.SERVER_CONNECTING, "Minecraft connection changed before session proof");
-				return Optional.empty();
-			}
-			Optional<String> joinError;
-			boolean sameConnection;
-			try {
-				// A reconnect after admission can still overlap an already-issued Mojang request.
-				// Authlib offers no reliable cancellation; do not stall vanilla to serialize it.
-				logAuthStage(correlationId, "mojang_join_started", authStartedAtMillis, null);
-				joinError = joinMinecraftSession(mc, profileId, accessToken, serverId, username);
-			} finally {
-				sameConnection = CONNECTION_GATE.finishProof(connectionGeneration);
-			}
-
-			if (joinError.isPresent()) {
-				logAuthStage(correlationId, "mojang_join_failed", authStartedAtMillis, null);
-				Failure failure = classifyJoinFailure(joinError.get());
-				if (failure == Failure.INVALID_CREDENTIALS) {
-					long pauseMillis;
-					int attempts;
-					synchronized (LOCK) {
-						pauseMillis = CREDENTIAL_BACKOFF.recordInvalid(SessionAuthPolicy.credentialKey(profileId, accessToken));
-						attempts = CREDENTIAL_BACKOFF.failures();
-					}
-					BetterPV.LOGGER.warn(
-						"BetterPV Minecraft login rejected by Mojang attempts={} nextProofInSeconds={}; the launcher must sign in again",
-						attempts, pauseMillis / 1000L
-					);
-					pauseAuth(failure, joinError.get(), pauseMillis);
-				} else {
-					pauseAuth(failure, joinError.get());
-				}
-				return Optional.empty();
-			}
-			logAuthStage(correlationId, "mojang_join_succeeded", authStartedAtMillis, null);
-			synchronized (LOCK) {
-				CREDENTIAL_BACKOFF.reset();
-			}
-			// Also space successful proofs, including repeated backend 401 re-authentication.
-			pauseAuth(Failure.AUTH_COOLDOWN, "Waiting before another Minecraft session proof");
-			if (!sameConnection) {
-				setFailure(Failure.SERVER_CONNECTING, "Minecraft connection changed during session proof");
-				return Optional.empty();
-			}
-
-			String challengeTranscript = String.join("\n",
-				"betterpv-auth-v2", challengeId, username, serverId, publicKey);
-			String signature = installKey.sign(challengeTranscript);
-			String body = "{\"challengeId\":\"" + challengeId
-				+ "\",\"username\":\"" + escapeJson(username)
-				+ "\",\"serverId\":\"" + serverId
-				+ "\",\"publicKey\":\"" + publicKey
-				+ "\",\"signature\":\"" + signature
-				+ "\",\"protocol\":2}";
-			HttpRequest request = HttpRequest.newBuilder(AUTH_URI)
-				.timeout(TIMEOUT)
-				.header("Content-Type", "application/json")
-				.header("Accept", "application/json")
-				.header("X-BetterPV-Correlation-ID", correlationId)
-				.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-				.build();
-			logAuthStage(correlationId, "exchange_request_started", authStartedAtMillis, null);
-			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-			int status = response.statusCode();
-			logAuthStage(correlationId, "exchange_response", authStartedAtMillis, status, responseOrigin(response));
-			if (status == 502 || status == 504) {
-				// The API keeps the signed challenge available after transient Mojang
-				// failures. Retry this exact exchange once without another joinServer call.
-				logAuthStage(correlationId, "exchange_retry_started", authStartedAtMillis, status);
-				response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-				status = response.statusCode();
-				logAuthStage(
-					correlationId,
-					"exchange_retry_response",
-					authStartedAtMillis,
-					status,
-					responseOrigin(response)
-				);
-			}
-			String responseBody = response.body() == null ? "" : response.body();
-			if (status == 503 || causeEquals(responseBody, "session_auth_unavailable")) {
-				BetterPV.LOGGER.warn("BetterPV v2 auth unavailable status={}", status);
-				setFailure(Failure.SERVER_AUTH_UNAVAILABLE, "status=" + status);
-				return Optional.empty();
-			}
-			if (status < 200 || status >= 300 || responseBody.isBlank()) {
-				BetterPV.LOGGER.warn("BetterPV v2 auth failed status={}", status);
-				setFailure(
-					status == 401 || status == 403 ? Failure.AUTH_REJECTED : Failure.AUTH_HTTP,
-					"status=" + status + " origin=" + responseOrigin(response)
-						+ " correlationId=" + correlationId
-				);
-				return Optional.empty();
-			}
-
-			JsonObject root = JsonParser.parseString(responseBody).getAsJsonObject();
-			if (root.has("success") && root.get("success").isJsonPrimitive() && !root.get("success").getAsBoolean()) {
-				setFailure(Failure.AUTH_REJECTED, "success=false");
-				return Optional.empty();
-			}
-			if (!root.has("token") || !root.get("token").isJsonPrimitive()) {
-				setFailure(Failure.AUTH_REJECTED, "missing token field");
-				return Optional.empty();
-			}
-
-			String token = root.get("token").getAsString();
-			long expiresInSeconds = positiveLong(root, "expiresIn", 300L);
-			long sessionExpiresInSeconds = positiveLong(root, "sessionExpiresIn", 0L);
-			synchronized (LOCK) {
-				installTokenLocked(token, expiresInSeconds, sessionExpiresInSeconds, profileId);
-			}
-			setFailure(Failure.NONE, "");
-			BetterPV.LOGGER.info(
-				"BetterPV session token installed ttlSeconds={} refreshInMs={} renewableForSeconds={} proofCooldownMs={}",
-				expiresInSeconds,
-				Math.max(0L, usableUntilMillis - System.currentTimeMillis()),
-				sessionExpiresInSeconds,
-				remainingAuthCooldownMillis()
-			);
-			logAuthStage(correlationId, "authentication_succeeded", authStartedAtMillis, status);
-			return Optional.of(token);
+			BetterPvInstallKey key = BetterPvInstallKey.load();
+			return exchangeProof(owner, user.getName(), key.publicKey(), key::sign,
+				serverId -> joinForProof(owner, mc, accessToken, serverId, generation, correlation), authTransport, correlation);
 		} catch (Exception exception) {
-			BetterPV.LOGGER.warn("BetterPV v2 auth request failed", exception);
-			if (exception instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			setFailure(Failure.AUTH_HTTP, exception.toString());
+			if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+			setFailure(owner, Failure.AUTH_HTTP, Stage.LOCAL);
 			return Optional.empty();
 		}
 	}
 
-	private static void logAuthStage(
-		String correlationId,
-		String stage,
-		long startedAtMillis,
-		Integer httpStatus
-	) {
-		logAuthStage(correlationId, stage, startedAtMillis, httpStatus, "none");
-	}
-
-	private static void logAuthStage(
-		String correlationId,
-		String stage,
-		long startedAtMillis,
-		Integer httpStatus,
-		String origin
-	) {
-		BetterPV.LOGGER.info(
-			"BetterPV auth correlationId={} stage={} elapsedMs={} httpStatus={} origin={}",
-			correlationId,
-			stage,
-			Math.max(0L, System.currentTimeMillis() - startedAtMillis),
-			httpStatus == null ? "none" : httpStatus,
-			origin
-		);
-	}
-
-	private static String responseOrigin(HttpResponse<?> response) {
-		return response.headers().firstValue("X-BetterPV-Auth-Origin")
-			.filter("application"::equalsIgnoreCase)
-			.map(ignored -> "application")
-			.orElse("proxy_or_edge");
-	}
-
-	/**
-	 * Registers this client session with Mojang for {@code serverId}.
-	 * Returns empty on success, or a short error tag on failure.
-	 */
-	private static Optional<String> joinMinecraftSession(
-		Minecraft mc,
-		UUID profileId,
-		String accessToken,
-		String serverId,
-		String username
-	) {
+	private static Optional<String> exchangeProof(AuthOwner owner, String username, String publicKey, Signer signer,
+		Predicate<String> join, Transport transport, String correlation) throws Exception {
+		if (!owns(owner)) return Optional.empty();
+		Attempt challengeReply = protocol.send(protocol.challenge(username, publicKey, correlation), transport);
+		if (!owns(owner)) return Optional.empty();
+		SessionAuthProtocol.Challenge challenge;
 		try {
-			// Access token is ONLY for official Minecraft session-service join; never sent to Vyriv.
-			MinecraftSessionService sessionService = mc.services().sessionService();
-			sessionService.joinServer(profileId, accessToken, serverId);
-			return Optional.empty();
-		} catch (InvalidCredentialsException exception) {
-			BetterPV.LOGGER.warn(
-				"Minecraft joinServer rejected credentials for BetterPV auth user={}",
-				username
-			);
-			return Optional.of("InvalidCredentials: " + exception.toString());
-		} catch (AuthenticationException exception) {
-			BetterPV.LOGGER.warn("Minecraft joinServer failed for BetterPV auth: {}", exception.toString());
-			return Optional.of(joinFailureDetail(exception));
-		} catch (RuntimeException exception) {
-			BetterPV.LOGGER.warn("Minecraft joinServer failed for BetterPV auth: {}", exception.toString());
-			return Optional.of(joinFailureDetail(exception));
+			if (challengeReply.reply() == null || !challengeReply.reply().successful()) {
+				return failedExchange(owner, Stage.CHALLENGE, challengeReply, 1, correlation, false);
+			}
+			challenge = SessionAuthProtocol.parseChallenge(challengeReply.reply());
+		} catch (RuntimeException invalid) {
+			return failedExchange(owner, Stage.CHALLENGE, challengeReply, 1, correlation, true);
+		}
+		if (!join.test(challenge.serverId()) || !owns(owner)) return Optional.empty();
+		HttpRequest request = protocol.exchange(challenge, username, publicKey, signer, correlation);
+		if (!owns(owner)) return Optional.empty();
+		Attempt exchange = protocol.send(request, transport);
+		int attempt = 1;
+		if (exchange.reply() != null && (exchange.reply().status() == 502 || exchange.reply().status() == 504)
+			&& "mojang_unavailable".equals(exchange.reply().cause()) && exchange.reply().retryAfterMillis() == 0L && owns(owner)) {
+			exchange = protocol.send(request, transport);
+			attempt++;
+		}
+		if (!owns(owner)) return Optional.empty();
+		if (exchange.reply() == null || !exchange.reply().successful()) {
+			return failedExchange(owner, Stage.EXCHANGE, exchange, attempt, correlation, false);
+		}
+		Credentials issued;
+		try {
+			issued = SessionAuthProtocol.parseCredentials(exchange, owner.profileId(), publicKey, null);
+		} catch (RuntimeException invalid) {
+			return failedExchange(owner, Stage.EXCHANGE, exchange, attempt, correlation, true);
+		}
+		synchronized (LOCK) {
+			if (!ownsLocked(owner)) return Optional.empty();
+			installCredentialsLocked(issued);
+			recoveredDuringGrant = false;
+			diagnostic = Event.attempt(Stage.EXCHANGE, "success", exchange, attempt, Retry.NOT_APPLICABLE, correlation);
+		}
+		synchronized (LOCK) {
+			return ownsLocked(owner) ? usableAccessLocked() : Optional.empty();
 		}
 	}
 
-	private static String joinFailureDetail(Throwable failure) {
-		StringBuilder detail = new StringBuilder();
-		for (int depth = 0; failure != null && depth < 8; depth++, failure = failure.getCause()) {
-			if (!detail.isEmpty()) detail.append("; caused by: ");
-			detail.append(failure);
+	private static Optional<String> failedExchange(AuthOwner owner, Stage stage, Attempt attempt, int number,
+		String correlation, boolean malformed) {
+		var outcome = malformed ? RenewOutcome.INCOMPLETE : SessionAuthPolicy.classifyRenewal(attempt);
+		Failure failure = switch (outcome) {
+			case UNSUPPORTED -> Failure.AUTH_PROTOCOL_UNAVAILABLE;
+			case RATE_LIMITED -> Failure.AUTH_RATE_LIMITED;
+			case CONTENTION, SERVER_UNAVAILABLE -> Failure.SERVER_AUTH_UNAVAILABLE;
+			case BLOCKED -> Failure.ACCESS_RESTRICTED;
+			case GRANT_ENDED, PROOF_REJECTED -> Failure.AUTH_REJECTED;
+			default -> Failure.AUTH_HTTP;
+		};
+		String reason = malformed ? "invalid_or_incomplete_response" : attempt.reply() == null ? attempt.delivery().name()
+			: attempt.reply().cause().equals("unknown") ? outcome.name() : attempt.reply().cause();
+		synchronized (LOCK) {
+			if (!ownsLocked(owner)) return Optional.empty();
+			long retryAfter = attempt.retryAfterMillis();
+			pauseAuth(failure, Math.max(Math.max(5_000L, retryAfter), remainingAuthCooldownMillis()));
+			diagnostic = Event.attempt(stage, reason, attempt, number, Retry.STOPPED, correlation);
 		}
-		return detail.toString();
+		return Optional.empty();
+	}
+
+	private static boolean joinForProof(AuthOwner owner, Minecraft mc, String accessToken, String serverId,
+		long connectionGeneration, String correlation) {
+		if (readConnectionGeneration(mc, TimeUnit.SECONDS.toNanos(2)) != connectionGeneration) {
+			setFailure(owner, Failure.SERVER_CONNECTING, Stage.MOJANG_PROOF);
+			return false;
+		}
+		synchronized (LOCK) {
+			if (!ownsLocked(owner) || cooldownActive()) return false;
+			if (!CONNECTION_GATE.beginProof(connectionGeneration)) {
+				setFailure(owner, Failure.SERVER_CONNECTING, Stage.MOJANG_PROOF);
+				return false;
+			}
+		}
+		long started = System.nanoTime();
+		Failure joinFailure;
+		boolean sameConnection;
+		try {
+			joinFailure = joinMinecraftSession(mc, owner.profileId(), accessToken, serverId);
+		} finally {
+			sameConnection = CONNECTION_GATE.finishProof(connectionGeneration);
+		}
+		synchronized (LOCK) {
+			if (!ownsLocked(owner)) return false;
+			if (joinFailure != Failure.NONE) {
+				long delay = joinFailure == Failure.INVALID_CREDENTIALS
+					? CREDENTIAL_BACKOFF.recordInvalid(SessionAuthPolicy.credentialKey(owner.profileId(), accessToken))
+					: MOJANG_COOLDOWN_MILLIS;
+				pauseAuth(joinFailure, delay);
+				diagnostic = new Event(Stage.MOJANG_PROOF, joinFailure.name(), -1,
+					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), 1, Retry.STOPPED,
+					SessionAuthProtocol.safeId(correlation), "unavailable");
+				return false;
+			}
+			CREDENTIAL_BACKOFF.reset();
+			pauseAuth(Failure.AUTH_COOLDOWN, MOJANG_COOLDOWN_MILLIS);
+			if (!sameConnection) setFailure(owner, Failure.SERVER_CONNECTING, Stage.MOJANG_PROOF);
+			return sameConnection;
+		}
+	}
+
+	private static Failure joinMinecraftSession(Minecraft mc, UUID profileId, String accessToken, String serverId) {
+		try {
+			mc.services().sessionService().joinServer(profileId, accessToken, serverId);
+			return Failure.NONE;
+		} catch (InvalidCredentialsException exception) {
+			return Failure.INVALID_CREDENTIALS;
+		} catch (AuthenticationException | RuntimeException exception) {
+			Throwable cause = exception;
+			for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+				Failure category = classifyJoinFailure(String.valueOf(cause.getMessage()));
+				if (category != Failure.JOIN_SERVER_FAILED) return category;
+			}
+			return Failure.JOIN_SERVER_FAILED;
+		}
 	}
 
 	static Failure classifyJoinFailure(String detail) {
@@ -910,28 +837,49 @@ public final class BetterPvSessionAuth {
 		CONNECTION_GATE.disconnected(listener);
 	}
 
-	/** Client-thread snapshot, also used by prefetch so it does not consume its one shot too early. */
-	public static boolean isReadyForSessionAuth(Minecraft client) {
-		return connectionGeneration(client) >= 0L;
-	}
-
 	private static long connectionGeneration(Minecraft client) {
 		if (client.gui.screen() instanceof ConnectScreen || client.player == null || client.level == null
 			|| client.getConnection() == null || !client.getConnection().isAcceptingMessages()) return -1L;
 		return CONNECTION_GATE.permit(client.getConnection());
 	}
 
-	// Read client-owned state on the client thread. Only BetterPV's worker waits, at most 2s.
-	private static long waitWhileConnecting(Minecraft client) {
+	// Only a cold proof requested by a consumer waits for play readiness and the existing settle period.
+	private static long awaitConnection(Minecraft client, AuthOwner owner) {
+		long deadline = System.nanoTime() + CONNECTION_WAIT_NANOS;
+		long expectedPlay = -1L;
+		while (!Thread.currentThread().isInterrupted() && owns(owner)) {
+			long remaining = deadline - System.nanoTime();
+			if (remaining <= 0L) break;
+			var readiness = CONNECTION_GATE.readiness();
+			if (expectedPlay >= 0L && readiness.playGeneration() != expectedPlay) break;
+			expectedPlay = readiness.playGeneration();
+			long generation = readConnectionGeneration(client, Math.min(remaining, TimeUnit.SECONDS.toNanos(2)));
+			if (generation >= 0L && (expectedPlay < 0L || generation == expectedPlay) && owns(owner)) return generation;
+			remaining = deadline - System.nanoTime();
+			if (remaining <= 0L) break;
+			long wait = readiness.settlingNanos() > 0L ? Math.min(remaining, readiness.settlingNanos()) : remaining;
+			try {
+				readiness.changed().get(wait, TimeUnit.NANOSECONDS);
+			} catch (java.util.concurrent.TimeoutException ignored) {
+				// The next check is due at the settle boundary or the overall deadline.
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+			} catch (java.util.concurrent.ExecutionException exception) {
+				break;
+			}
+		}
+		setFailure(owner, Failure.SERVER_CONNECTING, Stage.MOJANG_PROOF);
+		return -1L;
+	}
+
+	private static long readConnectionGeneration(Minecraft client, long waitNanos) {
 		try {
-			long generation = client.submit(() -> connectionGeneration(client)).get(2L, TimeUnit.SECONDS);
-			if (generation >= 0L) return generation;
+			return client.submit(() -> connectionGeneration(client)).get(waitNanos, TimeUnit.NANOSECONDS);
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
 		} catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException exception) {
 			BetterPV.LOGGER.debug("BetterPV session proof deferred: client connection state unavailable");
 		}
-		setFailure(Failure.SERVER_CONNECTING, "Minecraft play connection is not ready or is settling");
 		return -1L;
 	}
 
@@ -943,45 +891,4 @@ public final class BetterPvSessionAuth {
 		return "FabricMC".equalsIgnoreCase(accessToken.trim());
 	}
 
-	private static boolean causeEquals(String body, String cause) {
-		if (body == null || body.isBlank() || cause == null) {
-			return false;
-		}
-		try {
-			JsonObject root = JsonParser.parseString(body).getAsJsonObject();
-			return root.has("cause")
-				&& root.get("cause").isJsonPrimitive()
-				&& cause.equalsIgnoreCase(root.get("cause").getAsString());
-		} catch (RuntimeException ignored) {
-			return body.contains(cause);
-		}
-	}
-
-	private static String requiredString(JsonObject object, String key) {
-		if (!object.has(key) || !object.get(key).isJsonPrimitive()) {
-			throw new IllegalArgumentException("Missing auth response field: " + key);
-		}
-		String value = object.get(key).getAsString();
-		if (value == null || value.isBlank()) {
-			throw new IllegalArgumentException("Blank auth response field: " + key);
-		}
-		return value;
-	}
-
-	private static String requestTranscript(String method, String path, String timestamp, String nonce, String token)
-		throws Exception {
-		MessageDigest digest = MessageDigest.getInstance("SHA-256");
-		byte[] tokenHash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
-		String tokenHashHex = java.util.HexFormat.of().formatHex(tokenHash);
-		return String.join("\n", "betterpv-request-v2", method, path, timestamp, nonce, tokenHashHex);
-	}
-
-	private static String escapeJson(String value) {
-		return value
-			.replace("\\", "\\\\")
-			.replace("\"", "\\\"")
-			.replace("\n", "\\n")
-			.replace("\r", "\\r")
-			.replace("\t", "\\t");
-	}
 }

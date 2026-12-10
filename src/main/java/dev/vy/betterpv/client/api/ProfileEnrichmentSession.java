@@ -20,16 +20,14 @@ import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.data.MiningSnapshot;
 import dev.vy.betterpv.client.data.MuseumCache;
 import dev.vy.betterpv.client.data.PetSnapshot;
-import dev.vy.betterpv.client.data.PlayerStatsCalculator;
 import dev.vy.betterpv.client.data.PlayerStatsSnapshot;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
 import dev.vy.betterpv.client.data.RiftSnapshot;
-import dev.vy.betterpv.client.gui.ArmorStacks;
+import dev.vy.betterpv.client.price.HypixelCollectionsCache;
 import dev.vy.betterpv.client.gui.nav.PvTab;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NetworthBreakdown;
 import dev.vy.betterpv.client.networth.NetworthCalculator;
-import dev.vy.betterpv.client.networth.NetworthMode;
 import dev.vy.betterpv.client.price.ItemPricer;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
@@ -67,8 +65,8 @@ final class ProfileEnrichmentSession {
 	}
 
 	private static final Job[] DEFAULT_ORDER = {
-		Job.INVENTORY,
 		Job.DUNGEONS,
+		Job.INVENTORY,
 		Job.PETS,
 		Job.COLLECTIONS,
 		Job.MINING,
@@ -97,7 +95,6 @@ final class ProfileEnrichmentSession {
 	private final JsonObject members;
 	private final JsonObject member;
 	private final String profileId;
-	private final String undashed;
 	private final Consumer<ProfileFetcher.LoadedProfile> onUpdate;
 	private final Executor executor;
 
@@ -107,8 +104,14 @@ final class ProfileEnrichmentSession {
 	private final CompletableFuture<Optional<JsonArray>> bidsFut;
 
 	private ProfileFetcher.LoadedProfile current;
-	private Map<String, List<InventoryDecoder.Stack>> inventoryCategories = Map.of();
+	private Map<String, List<InventoryDecoder.Stack>> inventoryCategories;
 	private volatile boolean cancelled;
+	private Runnable cancelPriceWait;
+	private int waiting;
+	private boolean incomplete;
+	private boolean waitedForCollections;
+	private boolean collectionsPublished;
+	private boolean miningWaiting;
 	/** Guarded by {@link #lock}; false once the loop has drained the queue. */
 	private boolean running = true;
 
@@ -124,7 +127,8 @@ final class ProfileEnrichmentSession {
 		CompletableFuture<Optional<JsonArray>> soldFut,
 		CompletableFuture<Optional<JsonArray>> bidsFut,
 		Consumer<ProfileFetcher.LoadedProfile> onUpdate,
-		Executor executor
+		Executor executor,
+		boolean complete
 	) {
 		this.current = core;
 		this.name = core.snapshot().playerName();
@@ -135,20 +139,25 @@ final class ProfileEnrichmentSession {
 		this.members = members;
 		this.member = member;
 		this.profileId = core.profileId();
-		this.undashed = HypixelApiClient.undashed(this.uuid);
 		this.electionFut = electionFut;
 		this.auctionFut = auctionFut;
 		this.soldFut = soldFut;
 		this.bidsFut = bidsFut;
 		this.onUpdate = onUpdate;
 		this.executor = executor;
-		for (Job job : DEFAULT_ORDER) {
-			this.pending.addLast(job);
-		}
+		this.running = !complete;
+		if (complete) this.done.addAll(java.util.List.of(DEFAULT_ORDER));
+		else for (Job job : DEFAULT_ORDER) this.pending.addLast(job);
 	}
 
 	void cancel() {
-		this.cancelled = true;
+		synchronized (this.lock) {
+			this.cancelled = true;
+			if (this.cancelPriceWait != null) {
+				this.cancelPriceWait.run();
+				this.cancelPriceWait = null;
+			}
+		}
 	}
 
 	void start() {
@@ -161,7 +170,7 @@ final class ProfileEnrichmentSession {
 			return;
 		}
 		synchronized (this.lock) {
-			if (this.done.contains(job) || this.started.contains(job)) {
+			if (this.cancelled || this.done.contains(job) || this.started.contains(job)) {
 				return;
 			}
 			// Dependencies go in front of the requested job, so add the job first.
@@ -171,11 +180,6 @@ final class ProfileEnrichmentSession {
 				this.pending.remove(Job.COLLECTIONS);
 				this.pending.addFirst(Job.COLLECTIONS);
 			}
-			// Inventory decode is required before several tabs; pull it forward too.
-			if (job != Job.INVENTORY && !this.done.contains(Job.INVENTORY) && !this.started.contains(Job.INVENTORY)) {
-				this.pending.remove(Job.INVENTORY);
-				this.pending.addFirst(Job.INVENTORY);
-			}
 		}
 	}
 
@@ -184,24 +188,30 @@ final class ProfileEnrichmentSession {
 			&& this.profileId != null && this.profileId.equals(profileId);
 	}
 
-	/** Re-runs networth after museum data arrives. False when the loop has already finished. */
-	boolean requeueNetworth() {
+	/** Re-runs networth after museum data arrives, even when the queue had drained. */
+	void requeueNetworth() {
 		synchronized (this.lock) {
-			if (!this.running || this.cancelled) {
-				return false;
-			}
+			if (this.cancelled) return;
 			this.done.remove(Job.NETWORTH);
 			this.started.remove(Job.NETWORTH);
-			this.pending.remove(Job.NETWORTH);
-			this.pending.addFirst(Job.NETWORTH);
-			return true;
 		}
+		enqueueLate(Job.NETWORTH);
+	}
+
+	private void deferUntil(Job job, CompletableFuture<?> future) {
+		synchronized (this.lock) { waiting++; }
+		future.whenComplete((ignored, error) -> enqueueLate(job, true));
 	}
 
 	/** Queues a job that became runnable later, restarting the loop if it already drained. */
 	private void enqueueLate(Job job) {
+		enqueueLate(job, false);
+	}
+
+	private void enqueueLate(Job job, boolean finishesWait) {
 		boolean restart;
 		synchronized (this.lock) {
+			if (finishesWait) waiting--;
 			if (this.cancelled) {
 				return;
 			}
@@ -212,6 +222,14 @@ final class ProfileEnrichmentSession {
 		}
 		if (restart) {
 			this.executor.execute(this::runLoop);
+		}
+	}
+
+	boolean finishIfDrained(ProfileFetcher.LoadedProfile snapshot, Runnable finish) {
+		synchronized (this.lock) {
+			if (running || !pending.isEmpty() || cancelled || waiting != 0 || miningWaiting || incomplete || current != snapshot) return false;
+			finish.run();
+			return true;
 		}
 	}
 
@@ -244,16 +262,20 @@ final class ProfileEnrichmentSession {
 		try {
 			while (!this.cancelled) {
 				Job next;
+				ProfileFetcher.LoadedProfile drainedSnapshot = null;
 				synchronized (this.lock) {
 					next = this.pending.pollFirst();
 					if (next != null) {
 						this.started.add(next);
 					} else {
 						this.running = false;
+						if (waiting == 0) inventoryCategories = null;
+						drainedSnapshot = current;
 					}
 				}
 				if (next == null) {
 					drained = true;
+					ProfileFetcher.publishEnriched(this, this.cleanedNameKey, drainedSnapshot, true);
 					break;
 				}
 				long jobStartedNanos = System.nanoTime();
@@ -269,6 +291,7 @@ final class ProfileEnrichmentSession {
 				} catch (RuntimeException exception) {
 					// Soft or hard: keep enriching other tabs. Core is already on screen;
 					// aborting the session would strand the rest of the viewer empty.
+					incomplete = true;
 					BetterPV.LOGGER.warn("Enrichment job {} failed for {}", next, this.name, exception);
 				}
 				synchronized (this.lock) {
@@ -283,7 +306,6 @@ final class ProfileEnrichmentSession {
 					this.running = false;
 				}
 			}
-			ProfileFetcher.clearActiveEnrichment(this);
 		}
 	}
 
@@ -313,28 +335,30 @@ final class ProfileEnrichmentSession {
 			return;
 		}
 		this.current = next;
-		ProfileFetcher.cacheEnriched(this.uuid, this.name, this.cleanedNameKey, next);
-		if (this.onUpdate != null) {
+		if (ProfileFetcher.publishEnriched(this, this.cleanedNameKey, next, false) && this.onUpdate != null) {
 			this.onUpdate.accept(next);
 		}
 	}
 
 	private void runInventory() {
 		InventoryDecoder.withSharedDecode(() -> {
-			this.inventoryCategories = InventoryDecoder.parseCategories(this.member, null);
+			ensureInventoryCategories();
 			InventorySnapshot inventories;
 			try {
 				inventories = InventoryDecoder.parseUi(this.member);
-				dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory.warmAsync(inventories);
+				if (net.minecraft.client.Minecraft.getInstance() != null) {
+					dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory.warmAsync(inventories);
+				}
 			} catch (RuntimeException exception) {
 				if (!SoftDataFailure.isSoft(exception)) {
 					throw exception;
 				}
+				incomplete = true;
 				BetterPV.LOGGER.warn("Inventory decode failed for {}", this.name, exception);
 				inventories = InventorySnapshot.empty();
 			}
 			PlayerStatsSnapshot stats = FarmingFortuneEstimate.attach(
-				PlayerStatsCalculator.fromMember(this.member), this.member, this.inventoryCategories
+				this.current.playerStats(), this.member, this.inventoryCategories
 			);
 			CrimsonSnapshot crimson = this.current.crimson() == null
 				? CrimsonSnapshot.empty().withPlayerStats(stats)
@@ -344,15 +368,19 @@ final class ProfileEnrichmentSession {
 				null, inventories, null, null, null, null, null, null, null, crimson,
 				null, null, null, null, null,
 				null, null, null, null,
-				ArmorStacks.fromMember(this.member),
+				null,
 				stats
 			));
 		});
 	}
 
 	private void runDungeons() {
-		ensureInventoryCategories();
+		if (!this.electionFut.isDone()) {
+			deferUntil(Job.DUNGEONS, this.electionFut);
+			return;
+		}
 		JsonObject election = joinOptional(this.electionFut, "election").orElse(null);
+		ensureInventoryCategories();
 		DungeonSnapshot dungeons = ProfileFetcher.parseDungeonsPublic(
 			this.member, null, election, this.inventoryCategories
 		);
@@ -373,6 +401,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Pets decode failed for {}", this.name, exception);
 			pets = PetSnapshot.empty();
 		}
@@ -385,13 +414,20 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void runCollections() {
+		if (!waitedForCollections && !HypixelCollectionsCache.isReady()) {
+			waitedForCollections = true;
+			deferUntil(Job.COLLECTIONS, HypixelCollectionsCache.whenReady(8_000L));
+			return;
+		}
+		if (!HypixelCollectionsCache.isReady()) incomplete = true;
 		CollectionSnapshot collections;
 		try {
-			collections = CollectionSnapshot.fromProfile(this.best, this.members, this.uuid, this.name);
+			collections = CollectionSnapshot.fromAvailableCatalog(this.best, this.members, this.uuid, this.name);
 		} catch (RuntimeException exception) {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Collections decode failed for {}", this.name, exception);
 			collections = CollectionSnapshot.empty();
 		}
@@ -401,9 +437,19 @@ final class ProfileEnrichmentSession {
 			null, null, null, null, null,
 			null, null, null, null, null, null
 		));
+		collectionsPublished = true;
+		if (miningWaiting) {
+			miningWaiting = false;
+			enqueueLate(Job.MINING);
+		}
 	}
 
 	private void runMining() {
+		// Collections may be waiting on its catalog. Keep the estimator's inputs consistent.
+		if (!collectionsPublished) {
+			this.miningWaiting = true;
+			return;
+		}
 		MiningSnapshot mining;
 		try {
 			mining = MiningSnapshot.fromMember(this.member);
@@ -412,6 +458,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Mining member parse failed for {}", this.name, exception);
 			mining = MiningSnapshot.empty();
 		}
@@ -431,6 +478,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Garden member parse failed for {}", this.name, exception);
 			garden = GardenSnapshot.empty();
 		}
@@ -450,6 +498,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Foraging member parse failed for {}", this.name, exception);
 			foraging = ForagingSnapshot.empty();
 		}
@@ -469,6 +518,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Fishing member parse failed for {}", this.name, exception);
 			fishing = FishingSnapshot.empty();
 		}
@@ -491,6 +541,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Crimson member parse failed for {}", this.name, exception);
 			crimson = CrimsonSnapshot.empty();
 		}
@@ -510,6 +561,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Rift member parse failed for {}", this.name, exception);
 			rift = RiftSnapshot.empty();
 		}
@@ -529,6 +581,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Bestiary member parse failed for {}", this.name, exception);
 			bestiary = BestiarySnapshot.empty();
 		}
@@ -548,6 +601,7 @@ final class ProfileEnrichmentSession {
 			if (!SoftDataFailure.isSoft(exception)) {
 				throw exception;
 			}
+			incomplete = true;
 			BetterPV.LOGGER.warn("Events member parse failed for {}", this.name, exception);
 			events = EventsSnapshot.empty();
 		}
@@ -562,11 +616,14 @@ final class ProfileEnrichmentSession {
 	// Active listings come from Vyriv in ~200ms; Coflnet history can take seconds, so it
 	// joins later as its own job instead of holding the loop.
 	private void runAuctions() {
+		if (!this.auctionFut.isDone()) {
+			deferUntil(Job.AUCTIONS, this.auctionFut);
+			return;
+		}
 		boolean historyReady = this.soldFut.isDone() && this.bidsFut.isDone();
 		publishAuctions(historyReady);
 		if (!historyReady) {
-			CompletableFuture.allOf(this.soldFut, this.bidsFut)
-				.whenComplete((ignored, error) -> enqueueLate(Job.AUCTION_HISTORY));
+			deferUntil(Job.AUCTION_HISTORY, CompletableFuture.allOf(this.soldFut, this.bidsFut));
 		}
 	}
 
@@ -604,62 +661,42 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void runNetworth() {
+		if (!ItemPricer.isReady()) {
+			synchronized (this.lock) {
+				if (this.cancelled || this.cancelPriceWait != null) return;
+				waiting++;
+				this.cancelPriceWait = ItemPricer.onReady(() -> enqueueLate(Job.NETWORTH, true));
+			}
+			return;
+		}
 		long startedNanos = System.nanoTime();
 		ensureInventoryCategories();
 		long decodedNanos = System.nanoTime();
 		JsonObject museumMember = cachedMuseumMember();
 		Map<String, List<InventoryDecoder.Stack>> categories = new LinkedHashMap<>(this.inventoryCategories);
 		categories.put("museum", InventoryDecoder.parseMuseum(museumMember));
-		this.inventoryCategories = categories;
 		long museumParsedNanos = System.nanoTime();
 
-		if (!ItemPricer.isReady()) {
-			ItemPricer.awaitReady(1_500L);
-		}
-		long pricesNanos = System.nanoTime();
-		boolean pricesReady = ItemPricer.isReady();
-		NetworthBreakdown normal = pricesReady
-			? NetworthCalculator.calculate(this.member, this.best, museumMember, categories, NetworthMode.NORMAL)
-			: NetworthBreakdown.empty("Loading networth");
-		NetworthBreakdown nonCosmetic = pricesReady
-			? NetworthCalculator.calculate(this.member, this.best, museumMember, categories, NetworthMode.NON_COSMETIC)
-			: NetworthBreakdown.empty("Loading networth");
-		NetworthBreakdown unsoulbound = pricesReady
-			? NetworthCalculator.calculate(this.member, this.best, museumMember, categories, NetworthMode.UNSOULBOUND)
-			: NetworthBreakdown.empty("Loading networth");
-		NetworthBreakdown unsoulboundNonCosmetic = pricesReady
-			? NetworthCalculator.calculate(
-				this.member, this.best, museumMember, categories, NetworthMode.UNSOULBOUND_NON_COSMETIC
-			)
-			: NetworthBreakdown.empty("Loading networth");
-
+		var values = NetworthCalculator.calculateModes(this.member, this.best, museumMember, categories);
 		long calcNanos = System.nanoTime();
 		BetterPV.LOGGER.info(
-			"[PV timing] {} networth split decode={}ms museum={} museumParse={}ms pricesWait={}ms calc={}ms",
+			"[PV timing] {} networth split decode={}ms museum={} museumParse={}ms calc={}ms",
 			this.name,
 			(decodedNanos - startedNanos) / 1_000_000L,
 			museumMember == null ? "none" : "cached",
 			(museumParsedNanos - decodedNanos) / 1_000_000L,
-			(pricesNanos - museumParsedNanos) / 1_000_000L,
-			(calcNanos - pricesNanos) / 1_000_000L
+			(calcNanos - museumParsedNanos) / 1_000_000L
 		);
 
-		String nwText = !pricesReady
-			? "..."
-			: normal.total() > 0 ? FormatUtil.shortCoins(normal.total()) : "-";
+		String nwText = values.normal().total() > 0 ? FormatUtil.shortCoins(values.normal().total()) : "-";
 		ProfileSnapshot snapshot = this.current.snapshot().withNetworthText(nwText);
 		ProfileFetcher.LoadedProfile next = merge(
 			this.current,
 			null, null, null, null, null, null, null, null, null, null,
 			null, null, null, museumMember, snapshot,
-			normal, nonCosmetic, unsoulbound, unsoulboundNonCosmetic, null, null
+			values.normal(), values.nonCosmetic(), values.unsoulbound(), values.unsoulboundNonCosmetic(), null, null
 		);
 		publish(next);
-		if (!pricesReady) {
-			ProfileFetcher.scheduleNetworthRefreshPublic(
-				next, this.member, this.best, museumMember, categories, this.onUpdate
-			);
-		}
 	}
 
 	// Museum is only ever fetched by the Museum tab; /pv and networth just reuse what it cached.
@@ -669,7 +706,7 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void ensureInventoryCategories() {
-		if (this.inventoryCategories == null || this.inventoryCategories.isEmpty()) {
+		if (this.inventoryCategories == null) {
 			this.inventoryCategories = InventoryDecoder.parseCategories(this.member, null);
 		}
 	}
@@ -735,8 +772,10 @@ final class ProfileEnrichmentSession {
 	private <T> Optional<T> joinOptional(CompletableFuture<Optional<T>> future, String label) {
 		try {
 			Optional<T> value = future.join();
+			if (value == null || value.isEmpty()) incomplete = true;
 			return value == null ? Optional.empty() : value;
 		} catch (RuntimeException exception) {
+			incomplete = true;
 			BetterPV.LOGGER.warn("Enrichment {} future failed for {}", label, this.name, exception);
 			return Optional.empty();
 		}

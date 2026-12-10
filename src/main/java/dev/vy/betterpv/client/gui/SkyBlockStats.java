@@ -1,6 +1,7 @@
 package dev.vy.betterpv.client.gui;
 
 import dev.vy.betterpv.client.data.InventorySnapshot;
+import dev.vy.betterpv.client.data.SkyBlockSymbols;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import java.util.List;
 import java.util.Locale;
@@ -26,7 +27,7 @@ public final class SkyBlockStats {
 		Map.entry("mending", new StatStyle("☄", "Mending", 0xFFFF5555)),
 		Map.entry("swing_range", new StatStyle("Ⓢ", "Swing Range", 0xFFFFAA00)),
 		Map.entry("magic_find", new StatStyle("✯", "Magic Find", 0xFF55FFFF)),
-		Map.entry("pet_luck", new StatStyle("♣", "Pet Luck", 0xFFFF55FF)),
+		Map.entry("pet_growth", new StatStyle("♣", "Pet Growth", 0xFFFF55FF)),
 		Map.entry("true_defense", new StatStyle("❂", "True Defense", 0xFFFFFFFF)),
 		Map.entry("mining_fortune", new StatStyle("☘", "Mining Fortune", 0xFFFFAA00)),
 		Map.entry("farming_fortune", new StatStyle("☘", "Farming Fortune", 0xFFFFAA00)),

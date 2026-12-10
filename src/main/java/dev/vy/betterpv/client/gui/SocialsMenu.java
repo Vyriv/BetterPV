@@ -13,9 +13,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** "Socials" footer label and its external profile links popup. */
+/** "Links" footer label and its external profile links popup. */
 final class SocialsMenu {
-	static final String LABEL = "Socials";
+	static final String LABEL = "Links";
 	static final int LABEL_GAP = 10;
 	static final int PAD = 6;
 	static final int ICON = 10;
@@ -53,6 +53,8 @@ final class SocialsMenu {
 		this.target = target;
 		this.opener = opener;
 	}
+
+	int labelRight() { return this.labelX + this.labelW; }
 
 	boolean isOpen() {
 		return this.open;

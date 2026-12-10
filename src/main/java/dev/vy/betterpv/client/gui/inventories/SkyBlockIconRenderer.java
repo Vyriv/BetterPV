@@ -1,6 +1,6 @@
 package dev.vy.betterpv.client.gui.inventories;
 
-import java.util.Locale;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
@@ -19,7 +19,7 @@ import net.minecraft.world.item.Items;
  * so remapper mixins can participate, then falls back to official Hypixel PNGs when missing.
  */
 public final class SkyBlockIconRenderer {
-	private static final Map<String, Boolean> RESOLVES_BY_MODEL = new ConcurrentHashMap<>();
+	private static volatile ModelProbes probes = new ModelProbes();
 	private static final ThreadLocal<Boolean> PROBING = ThreadLocal.withInitial(() -> false);
 	private static final ThreadLocal<Boolean> LAST_MISSING = new ThreadLocal<>();
 
@@ -27,7 +27,7 @@ public final class SkyBlockIconRenderer {
 	}
 
 	public static void invalidateProbeCache() {
-		RESOLVES_BY_MODEL.clear();
+		probes = new ModelProbes();
 	}
 
 	/** Used by {@link dev.vy.betterpv.mixin.ItemModelResolverIconProbeMixin}. */
@@ -58,10 +58,11 @@ public final class SkyBlockIconRenderer {
 		int y,
 		int size
 	) {
+		if (g == null) return;
 		ItemStack stack = skyblockId == null || skyblockId.isBlank()
 			? ItemStack.EMPTY
 			: SkyBlockItemFactory.iconStack(skyblockId);
-		draw(g, stack, skyblockId, itemModelOverride, x, y, size);
+		drawIcon(g, stack, skyblockId, itemModelOverride, x, y, size, true);
 	}
 
 	public static void draw(GuiGraphicsExtractor g, ItemStack stack, String skyblockId, int x, int y) {
@@ -91,12 +92,19 @@ public final class SkyBlockIconRenderer {
 		if (g == null) {
 			return;
 		}
+		drawIcon(g, stack, skyblockId, itemModelOverride, x, y, size, false);
+	}
+
+	private static void drawIcon(GuiGraphicsExtractor g, ItemStack stack, String skyblockId, String itemModelOverride,
+		int x, int y, int size, boolean ownedIcon) {
 		String model = resolveModelString(skyblockId, itemModelOverride);
 		boolean usePack = model != null && resolvesWithoutMissing(model, skyblockId, stack);
-		ItemStack drawn = stackForPack(stack, skyblockId, usePack ? model : null);
-		boolean paper = drawn.isEmpty() || drawn.is(Items.PAPER);
+		if (stack == null || stack.isEmpty()) {
+			stack = skyblockId == null || skyblockId.isBlank() ? ItemStack.EMPTY : SkyBlockItemFactory.iconStack(skyblockId);
+			ownedIcon = true;
+		}
 
-		if (!usePack && paper) {
+		if (!usePack && (stack.isEmpty() || stack.is(Items.PAPER))) {
 			Identifier png = officialTexture(skyblockId, model);
 			if (png != null) {
 				blitOfficial(g, png, model, skyblockId, x, y, size);
@@ -104,7 +112,7 @@ public final class SkyBlockIconRenderer {
 			}
 		}
 
-		drawStack(g, drawn, x, y, size);
+		drawStack(g, prepareStack(stack, skyblockId, usePack ? model : null, ownedIcon), x, y, size);
 	}
 
 	/**
@@ -125,14 +133,13 @@ public final class SkyBlockIconRenderer {
 		if (model == null || model.isBlank()) {
 			return false;
 		}
-		String key = model.trim().toLowerCase(Locale.ROOT);
-		Boolean cached = RESOLVES_BY_MODEL.get(key);
-		if (cached != null) {
-			return cached;
-		}
-		Identifier modelId = Identifier.tryParse(model.trim());
+		String key = model.trim();
+		ModelProbes current = probes;
+		if (current.resolved.containsKey(key)) return true;
+		if (current.isMissing(key)) return false;
+		Identifier modelId = Identifier.tryParse(key);
 		if (modelId == null) {
-			RESOLVES_BY_MODEL.put(key, false);
+			current.rememberMissing(key);
 			return false;
 		}
 
@@ -160,10 +167,11 @@ public final class SkyBlockIconRenderer {
 			);
 			Boolean missing = LAST_MISSING.get();
 			boolean ok = missing != null && !missing;
-			RESOLVES_BY_MODEL.put(key, ok);
+			if (ok) current.resolved.put(key, modelId);
+			else current.rememberMissing(key);
 			return ok;
 		} catch (Exception ignored) {
-			RESOLVES_BY_MODEL.put(key, false);
+			current.rememberMissing(key);
 			return false;
 		} finally {
 			PROBING.set(false);
@@ -207,22 +215,20 @@ public final class SkyBlockIconRenderer {
 		g.blit(RenderPipelines.GUI_TEXTURED, png, x, y, 0, 0, draw, draw, tex, tex, tex, tex);
 	}
 
-	private static ItemStack stackForPack(ItemStack stack, String skyblockId, String model) {
-		ItemStack drawn;
-		if (stack != null && !stack.isEmpty()) {
-			drawn = stack.copy();
-		} else if (skyblockId != null && !skyblockId.isBlank()) {
-			drawn = SkyBlockItemFactory.iconStack(skyblockId);
-		} else {
-			drawn = new ItemStack(Items.PAPER);
+	// Only iconStack results are owned and already carry the requested SkyBlock identity.
+	static ItemStack prepareStack(ItemStack stack, String skyblockId, String model, boolean ownedIcon) {
+		boolean empty = stack.isEmpty();
+		ItemStack drawn = empty ? new ItemStack(Items.PAPER) : ownedIcon ? stack : stack.copy();
+		Identifier modelId = null;
+		if (model != null && !model.isBlank()) {
+			String key = model.trim();
+			modelId = probes.resolved.get(key);
+			if (modelId == null) modelId = Identifier.tryParse(key);
 		}
-		if (drawn.isEmpty()) {
-			drawn = new ItemStack(Items.PAPER);
-		}
-		Identifier modelId = model == null || model.isBlank() ? null : Identifier.tryParse(model.trim());
 		if (modelId != null) {
-			applyHypixelModel(drawn, modelId, skyblockId);
-		} else {
+			drawn.set(DataComponents.ITEM_MODEL, modelId);
+		}
+		if (!ownedIcon || empty) {
 			SkyBlockItemFactory.applySkyBlockIdentity(drawn, skyblockId);
 		}
 		return drawn;
@@ -231,6 +237,19 @@ public final class SkyBlockIconRenderer {
 	private static void applyHypixelModel(ItemStack stack, Identifier modelId, String skyblockId) {
 		stack.set(DataComponents.ITEM_MODEL, modelId);
 		SkyBlockItemFactory.applySkyBlockIdentity(stack, skyblockId);
+	}
+
+	private static final class ModelProbes {
+		private static final int NEGATIVE_LIMIT = 512;
+		private final Map<String, Identifier> resolved = new ConcurrentHashMap<>();
+		private final LinkedHashSet<String> missing = new LinkedHashSet<>();
+
+		private synchronized boolean isMissing(String key) { return missing.contains(key); }
+
+		private synchronized void rememberMissing(String key) {
+			missing.add(key);
+			if (missing.size() > NEGATIVE_LIMIT) missing.removeFirst();
+		}
 	}
 
 	private static void drawStack(GuiGraphicsExtractor g, ItemStack stack, int x, int y, int size) {

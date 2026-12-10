@@ -44,7 +44,7 @@ public final class PlayerStatsCalculator {
 		new StatDef("ferocity", "Fero", Pattern.compile("^Ferocity" + STAT_END)),
 		new StatDef("ability_damage", "AD", Pattern.compile("^Ability Damage" + STAT_END)),
 		new StatDef("magic_find", "MF", Pattern.compile("^Magic Find" + STAT_END)),
-		new StatDef("pet_luck", "PL", Pattern.compile("^Pet Luck" + STAT_END)),
+		new StatDef("pet_growth", "PG", Pattern.compile("^Pet Growth" + STAT_END)),
 		new StatDef("true_defense", "TD", Pattern.compile("^(?:True Defence|True Defense)" + STAT_END)),
 		new StatDef("health_regen", "RG", Pattern.compile("^Health Regen" + STAT_END)),
 		new StatDef("vitality", "VIT", Pattern.compile("^Vitality" + STAT_END)),
@@ -99,8 +99,7 @@ public final class PlayerStatsCalculator {
 		new AttributeFlat("water_elemental", "intelligence", 1.0),
 		new AttributeFlat("ultimate_dna", "mining_fortune", 1.0),
 		new AttributeFlat("ultimate_dna", "farming_fortune", 1.0),
-		new AttributeFlat("ultimate_dna", "foraging_fortune", 1.0),
-		new AttributeFlat("rare_bird", "pet_luck", 1.0)
+		new AttributeFlat("ultimate_dna", "foraging_fortune", 1.0)
 	);
 
 	/** Wither Essence Forbidden perks - cumulative total at each level (wiki). */
@@ -195,15 +194,22 @@ public final class PlayerStatsCalculator {
 
 	/** Skill + slayer milestone bonuses from NEU {@code bonuses.json}. */
 	private static boolean addBonusStats(Map<String, Double> totals, JsonObject member) {
+		Map<String, Integer> levels = skillLevels(member);
+		int taming = levels.getOrDefault("taming", 0);
+		if (taming > 0) {
+			add(totals, "pet_growth", taming);
+		}
 		JsonObject bonuses = bonuses();
 		if (bonuses == null || !bonuses.has("bonus_stats") || !bonuses.get("bonus_stats").isJsonObject()) {
-			return false;
+			return taming > 0;
 		}
 		JsonObject bonusStats = bonuses.getAsJsonObject("bonus_stats");
-		boolean added = false;
+		boolean added = taming > 0;
 
-		for (var skillEntry : skillLevels(member).entrySet()) {
-			added |= applyMilestoneBonuses(totals, bonusStats, "skill_" + skillEntry.getKey(), skillEntry.getValue());
+		for (var skillEntry : levels.entrySet()) {
+			if (!"taming".equals(skillEntry.getKey())) {
+				added |= applyMilestoneBonuses(totals, bonusStats, "skill_" + skillEntry.getKey(), skillEntry.getValue());
+			}
 		}
 		for (String slayer : List.of("zombie", "spider", "wolf", "enderman", "blaze", "vampire")) {
 			float xp = Leveling.readSlayerXp(member, slayer);
@@ -711,6 +717,8 @@ public final class PlayerStatsCalculator {
 			return;
 		}
 		switch (held) {
+			case "PET_ITEM_ALL_SKILLS_BOOST_COMMON" -> add(stats, "pet_growth", 10.0);
+			case "ALL_SKILLS_SUPER_BOOST" -> add(stats, "pet_growth", 20.0);
 			case "MINOS_RELIC" -> {
 				for (String key : List.copyOf(stats.keySet())) {
 					stats.put(key, stats.get(key) * 1.333);

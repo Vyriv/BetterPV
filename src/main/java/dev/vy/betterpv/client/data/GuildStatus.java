@@ -120,22 +120,6 @@ public final class GuildStatus {
 		);
 	}
 
-	public String buttonLabel() {
-		return switch (this.state) {
-			case IDLE -> "Load Guild";
-			case LOADING -> "...";
-			case READY -> {
-				String label = this.name;
-				if (!this.tag.isBlank()) {
-					label = label + " [" + this.tag + "]";
-				}
-				yield label;
-			}
-			case NONE -> "No Guild";
-			case ERROR -> "Guild";
-		};
-	}
-
 	public int tagRgb() {
 		ChatFormatting fmt = null;
 		if (!this.tagColor.isBlank()) {

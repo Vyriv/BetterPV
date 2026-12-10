@@ -5,64 +5,57 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.util.Locale;
+import java.util.Set;
+import com.google.gson.JsonParser;
 import java.util.UUID;
 
 /** Session auth decisions, kept free of Minecraft state so long sessions can be simulated in tests. */
 final class SessionAuthPolicy {
-	// The API refuses refreshes this close to the Mojang proof deadline.
-	static final long MIN_RENEWABLE_MILLIS = 30_000L;
-	private static final long RENEW_RETRY_MARGIN_MILLIS = 7_000L;
-	private static final long[] RENEW_RETRY_MILLIS = {10_000L, 15_000L, 20_000L};
-	// A launcher token that expired mid-game stays dead until the launcher signs in again,
-	// so repeated joinServer calls only add Mojang load.
 	private static final long[] INVALID_CREDENTIALS_BACKOFF_MILLIS = {60_000L, 300_000L, 900_000L, 1_800_000L};
+	private static final Set<String> CAUSES = Set.of("unauthorized", "session_reauth_required", "session_refresh_rejected",
+		"session_revoked_or_expired", "renewal_operation_mismatch", "access_restricted", "session_access_denied",
+		"auth_upgrade_required", "request_timestamp_out_of_window", "request_replayed", "invalid_request_proof",
+		"invalid_auth_request", "invalid_public_key", "challenge_invalid_or_expired", "rate_limited",
+		"session_auth_unavailable", "access_check_unavailable", "minecraft_session_invalid", "mojang_unavailable");
 
-	enum Action { USE_CACHED, RENEW, PROOF }
 
 	enum RenewOutcome {
-		RENEWED,
-		/** Session can't be renewed, but the current JWT still works until it expires. */
-		NEEDS_PROOF,
-		/** Current JWT is no longer accepted. */
-		SESSION_DEAD,
-		BLOCKED,
-		RETRY
+		RENEWED, GRANT_ENDED, BLOCKED, CONFLICT, UNSUPPORTED, CLOCK, PROOF_REJECTED,
+		RATE_LIMITED, CONTENTION, SERVER_UNAVAILABLE, NO_RESPONSE, INCOMPLETE, INTERRUPTED
 	}
 
-	private SessionAuthPolicy() {
-	}
+	private SessionAuthPolicy() {}
 
-	static Action nextAction(boolean tokenValid, boolean refreshDue, long renewableForMillis) {
-		if (tokenValid && !refreshDue) return Action.USE_CACHED;
-		if (tokenValid && renewableForMillis >= MIN_RENEWABLE_MILLIS) return Action.RENEW;
-		return Action.PROOF;
-	}
-
-	/** The Mojang proof cooldown only matters when no live JWT exists to sign the request. */
-	static boolean resourceFetchAllowed(boolean tokenValid, long proofCooldownMillis) {
-		return tokenValid || proofCooldownMillis <= 0L;
-	}
-
-	static RenewOutcome classifyRenewal(int status, String cause) {
-		if (status >= 200 && status < 300) return RenewOutcome.RENEWED;
-		// An API without the refresh route behaves like the old proof-only flow.
-		if (status == 404 || status == 405) return RenewOutcome.NEEDS_PROOF;
-		if (status == 401 || status == 403) {
-			return switch (cause == null ? "" : cause) {
-				case "session_reauth_required", "session_refresh_rejected" -> RenewOutcome.NEEDS_PROOF;
-				case "session_revoked_or_expired", "unauthorized" -> RenewOutcome.SESSION_DEAD;
-				case "access_restricted" -> RenewOutcome.BLOCKED;
-				default -> RenewOutcome.RETRY;
-			};
+	static String responseCause(String body) {
+		try {
+			String reason = JsonParser.parseString(body).getAsJsonObject().get("cause").getAsString().toLowerCase(Locale.ROOT);
+			return CAUSES.contains(reason) ? reason : "unknown";
+		} catch (RuntimeException invalid) {
+			return "unknown";
 		}
-		return RenewOutcome.RETRY;
 	}
 
-	/** Delay before retry number {@code failures}, or -1 when the JWT would expire first. */
-	static long renewRetryDelayMillis(int failures, long tokenValidForMillis) {
-		if (failures < 1 || failures > RENEW_RETRY_MILLIS.length) return -1L;
-		long delay = RENEW_RETRY_MILLIS[failures - 1];
-		return tokenValidForMillis - delay >= RENEW_RETRY_MARGIN_MILLIS ? delay : -1L;
+	static RenewOutcome classifyRenewal(SessionAuthProtocol.Attempt attempt) {
+		if (attempt.reply() == null) return switch (attempt.delivery()) {
+			case INCOMPLETE -> RenewOutcome.INCOMPLETE;
+			case INTERRUPTED -> RenewOutcome.INTERRUPTED;
+			default -> RenewOutcome.NO_RESPONSE;
+		};
+		var reply = attempt.reply();
+		if (reply.successful()) return RenewOutcome.RENEWED;
+		String cause = reply.cause();
+		int status = reply.status();
+		if (status == 404 || status == 405 || status == 426) return RenewOutcome.UNSUPPORTED;
+		if (status == 429) return RenewOutcome.RATE_LIMITED;
+		if (status == 409) return RenewOutcome.CONFLICT;
+		if ("request_timestamp_out_of_window".equals(cause)) return RenewOutcome.CLOCK;
+		if ("session_revoked_or_expired".equals(cause) || "session_reauth_required".equals(cause)
+			|| "session_refresh_rejected".equals(cause)) return RenewOutcome.GRANT_ENDED;
+		if (status == 403) return RenewOutcome.BLOCKED;
+		if (status == 503 && reply.retryAfterMillis() > 0L) return RenewOutcome.CONTENTION;
+		if (ProtectedGet.isTransient(status) || status >= 500) return RenewOutcome.SERVER_UNAVAILABLE;
+		return RenewOutcome.PROOF_REJECTED;
 	}
 
 	/** In-memory identity for one launcher login. Never logged or sent anywhere. */

@@ -6,6 +6,7 @@ import dev.vy.betterpv.client.data.PetListRules;
 import dev.vy.betterpv.client.data.PetLoreResolver;
 import dev.vy.betterpv.client.data.PetSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
+import dev.vy.betterpv.client.gui.VisibleRows;
 import dev.vy.betterpv.client.gui.PvTooltip;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
@@ -34,6 +35,7 @@ public final class PetsPage {
 	private static final int MISSING_BORDER = 0xFFCC3333;
 
 	private PetSnapshot snapshot = PetSnapshot.empty();
+	private final java.util.Set<PetLoreResolver.PetType> upgradeable = new java.util.HashSet<>();
 	private List<PetLoreResolver.PetType> missingPets = List.of();
 	private int selected = -1;
 	private int scroll;
@@ -103,12 +105,14 @@ public final class PetsPage {
 		this.speciesMaxed = completion.maxed();
 		this.speciesTotal = completion.total();
 		List<PetLoreResolver.PetType> missing = new ArrayList<>();
+		this.upgradeable.clear();
 		for (PetLoreResolver.PetType type : PetLoreResolver.petTypes()) {
 			String key = type.type().toUpperCase(Locale.ROOT);
 			Integer have = ownedBestTier.get(key);
 			boolean missingHighest = have == null || have < type.tierIndex();
 			if (missingHighest && PetListRules.showAsMissing(key, owned)) {
 				missing.add(type);
+				if (have != null && PetLoreResolver.canUpgrade(type, have)) this.upgradeable.add(type);
 			}
 		}
 		this.missingPets = missing;
@@ -205,13 +209,14 @@ public final class PetsPage {
 	private void drawGrid(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mouseX, int mouseY) {
 		PvDraw.text(g, font, "Pets", x + PAD, y + 6, PvDraw.COLOR_TEXT);
 		String sortLabel = "Sort: " + this.sortMode.label;
-		int sortX = x + w - PAD - font.width(sortLabel);
+		int sortWidth = font.width(sortLabel);
+		int sortX = x + w - PAD - sortWidth;
 		boolean sortHover = mouseX >= sortX && mouseX < x + w - PAD
 			&& mouseY >= y + 6 && mouseY < y + 6 + font.lineHeight;
 		PvDraw.text(g, font, sortLabel, sortX, y + 6, sortHover ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_MUTED);
 		this.sortHitX = sortX;
 		this.sortHitY = y + 6;
-		this.sortHitW = font.width(sortLabel);
+		this.sortHitW = sortWidth;
 		this.sortHitH = font.lineHeight;
 		int summaryY = y + 6 + font.lineHeight + 2;
 		boolean showSummary = this.snapshot.highestPetScore() > 0
@@ -303,14 +308,14 @@ public final class PetsPage {
 		this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll));
 
 		g.enableScissor(gridX, this.gridY, gridX + gridW, this.gridY + this.gridH);
-		for (int i = 0; i < total; i++) {
+		int pitch = this.slotSize + SLOT_GAP;
+		int first = VisibleRows.first(this.scroll, pitch, this.slotSize) * this.cols;
+		int end = Math.min(total, VisibleRows.end(this.scroll, this.gridH, pitch, rows) * this.cols);
+		for (int i = first; i < end; i++) {
 			int col = i % this.cols;
 			int row = i / this.cols;
 			int sx = gridX + col * (this.slotSize + SLOT_GAP);
 			int sy = this.gridY + row * (this.slotSize + SLOT_GAP) - this.scroll;
-			if (sy + this.slotSize < this.gridY || sy > this.gridY + this.gridH) {
-				continue;
-			}
 			if (i < pets.size()) {
 				drawSlot(g, font, pets.get(i), i, sx, sy, mouseX, mouseY);
 			} else {
@@ -403,8 +408,9 @@ public final class PetsPage {
 		int slot = this.slotSize;
 		boolean hovered = mouseY >= this.gridY && mouseY < this.gridY + this.gridH
 			&& mouseX >= sx && mouseX < sx + slot && mouseY >= sy && mouseY < sy + slot;
-		PvDraw.fill(g, sx, sy, slot, slot, MISSING_BG);
-		g.outline(sx, sy, slot, slot, MISSING_BORDER);
+		boolean canUpgrade = this.upgradeable.contains(pet);
+		PvDraw.fill(g, sx, sy, slot, slot, canUpgrade ? 0xFF342710 : MISSING_BG);
+		g.outline(sx, sy, slot, slot, canUpgrade ? PvDraw.COLOR_GOLD : MISSING_BORDER);
 		int ix = sx + (slot - ITEM_ICON) / 2;
 		int iy = sy + (slot - ITEM_ICON) / 2;
 		SkyBlockIconRenderer.draw(g, SkyBlockItemFactory.iconStack(pet.neuId()), pet.neuId(), ix, iy, ITEM_ICON);
@@ -413,7 +419,8 @@ public final class PetsPage {
 			String tierLabel = InventoryDecoder.prettyWords(pet.tier());
 			this.hoverPetTip = List.of(
 				Component.literal(pet.name()).withColor(rarity),
-				Component.literal("Missing " + tierLabel).withColor(0xFF5555)
+				Component.literal(canUpgrade ? "Upgrade to " + tierLabel : "Missing " + tierLabel)
+					.withColor(canUpgrade ? 0xFFAA00 : 0xFF5555)
 			);
 		}
 	}

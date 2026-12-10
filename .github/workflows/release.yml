@@ -9,6 +9,8 @@ jobs:
     name: Publish ${{ matrix.minecraft }}
     if: ${{ startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     strategy:
       fail-fast: false
@@ -20,39 +22,40 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v6
         with:
-          distribution: temurin
-          java-version: "25"
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-
-      - name: Build
-        run: |
-          chmod +x gradlew
-          ./gradlew :${{ matrix.minecraft }}:build --no-daemon
-
-      - name: Resolve release metadata
+      - name: Download and verify approved release assets
         id: meta
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          MINECRAFT_VERSION: ${{ matrix.minecraft }}
         run: |
-          PROPS="versions/${{ matrix.minecraft }}/gradle.properties"
+          VERSION="${RELEASE_TAG#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          MOD_VERSION="$VERSION+$MINECRAFT_VERSION"
+          PROPS="versions/$MINECRAFT_VERSION/gradle.properties"
+          grep -Fxq "mod_version=$MOD_VERSION" "$PROPS"
 
-          MOD_VERSION=$(grep '^mod_version=' "$PROPS" | cut -d= -f2-)
-          JAR="versions/${{ matrix.minecraft }}/build/libs/BetterPV-${MOD_VERSION}.jar"
-
+          JAR_26_2="BetterPV-$VERSION+26.2.jar"
+          JAR_26_3="BetterPV-$VERSION+26.3.jar"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --dir release-assets --pattern SHA256SUMS --pattern "$JAR_26_2" --pattern "$JAR_26_3"
+          (
+            cd release-assets
+            test "$(awk 'END { print NR }' SHA256SUMS)" -eq 2
+            for JAR in "$JAR_26_2" "$JAR_26_3"; do
+              test -f "$JAR"
+              awk -v name="$JAR" 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == name { found++ }
+                END { exit (found == 1 ? 0 : 1) }' SHA256SUMS
+            done
+            sha256sum --check --strict SHA256SUMS
+          )
           echo "mod_version=$MOD_VERSION" >> "$GITHUB_OUTPUT"
-          echo "jar=$JAR" >> "$GITHUB_OUTPUT"
-
-          echo "Publishing $MOD_VERSION"
-          echo "Jar: $JAR"
-
-          test -f "$JAR"
+          echo "jar=release-assets/BetterPV-$MOD_VERSION.jar" >> "$GITHUB_OUTPUT"
 
       - name: Publish to Modrinth
         uses: cloudnode-pro/modrinth-publish@v2

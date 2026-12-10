@@ -23,6 +23,8 @@ import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.price.ItemPricer;
+import dev.vy.betterpv.client.price.SkyHelperPriceCache;
+import dev.vy.betterpv.client.price.VyrivPriceCache;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -41,6 +43,12 @@ public final class AttributeShardsPage {
 	private static final int SEARCH_H = 16;
 	private static final int SEARCH_W = 110;
 	private static final String SEARCH_HINT = "Search..";
+	private static final Component SEARCH_HINT_TEXT = Component.literal(SEARCH_HINT);
+	private static final List<PvTooltip.Line> SORT_TOOLTIP = List.of(
+		PvTooltip.Line.of("Click to change sort", PvDraw.COLOR_TEXT),
+		PvTooltip.Line.of("Default: unlocked first, then name", PvDraw.COLOR_MUTED),
+		PvTooltip.Line.of("Rarity: highest first, then name", PvDraw.COLOR_MUTED)
+	);
 
 	private final List<HoverZone> zones = new ArrayList<>();
 	private final Map<String, AttributeShardTooltip.Info> shardInfo = new HashMap<>();
@@ -60,6 +68,13 @@ public final class AttributeShardsPage {
 	private boolean sortByRarity;
 	private List<ForagingSnapshot.AttributeShardRow> sortedSource;
 	private List<ForagingSnapshot.AttributeShardRow> raritySorted = List.of();
+	private List<ForagingSnapshot.AttributeShardRow> filteredSource;
+	private List<ForagingSnapshot.AttributeShardRow> filteredRows = List.of();
+	private List<ForagingSnapshot.AttributeShardRow> costSource;
+	private List<CostRow> costRows = List.of();
+	private long vyrivRevision;
+	private long skyHelperRevision;
+	private String totalCostText = "-";
 	private int sortX;
 	private int sortY;
 	private int sortW;
@@ -68,9 +83,15 @@ public final class AttributeShardsPage {
 
 	public void reset() {
 		this.zones.clear();
+		this.shardInfo.clear();
 		this.attrGridScroll = 0;
 		this.attrListScroll = 0;
 		this.sortedSource = null;
+		this.raritySorted = List.of();
+		this.filteredSource = null;
+		this.filteredRows = List.of();
+		this.costSource = null;
+		this.costRows = List.of();
 	}
 
 	public void setSearchQuery(String query) {
@@ -82,6 +103,11 @@ public final class AttributeShardsPage {
 		this.attrGridScroll = 0;
 		this.attrListScroll = 0;
 		this.sortedSource = null;
+		this.filteredSource = null;
+		this.raritySorted = List.of();
+		this.filteredRows = List.of();
+		this.costSource = null;
+		this.costRows = List.of();
 	}
 
 	public boolean mouseClicked(double mx, double my) {
@@ -110,6 +136,7 @@ public final class AttributeShardsPage {
 		if (this.searchQuery.isBlank()) {
 			return rows;
 		}
+		if (this.filteredSource == rows) return this.filteredRows;
 		List<ForagingSnapshot.AttributeShardRow> out = new ArrayList<>();
 		for (ForagingSnapshot.AttributeShardRow row : rows) {
 			String name = row.name() == null ? "" : row.name().toLowerCase(Locale.ROOT);
@@ -118,6 +145,8 @@ public final class AttributeShardsPage {
 				out.add(row);
 			}
 		}
+		this.filteredSource = rows;
+		this.filteredRows = out;
 		return out;
 	}
 
@@ -219,11 +248,7 @@ public final class AttributeShardsPage {
 		boolean sortHovered = ForagingUi.hit(mx, my, this.sortX, this.sortY, this.sortW, this.sortH);
 		PvDraw.text(g, font, sortLabel, this.sortX, this.sortY,
 			sortHovered || this.sortByRarity ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_MUTED);
-		this.zones.add(new HoverZone(this.sortX, this.sortY, this.sortW, this.sortH, List.of(
-			PvTooltip.Line.of("Click to change sort", PvDraw.COLOR_TEXT),
-			PvTooltip.Line.of("Default: unlocked first, then name", PvDraw.COLOR_MUTED),
-			PvTooltip.Line.of("Rarity: highest first, then name", PvDraw.COLOR_MUTED)
-		)));
+		if (sortHovered) this.zones.add(new HoverZone(this.sortX, this.sortY, this.sortW, this.sortH, SORT_TOOLTIP));
 		ly += font.lineHeight + 4;
 		rows = gridOrder(rows);
 
@@ -246,16 +271,19 @@ public final class AttributeShardsPage {
 			int by = ly + r * (SLOT + SLOT_GAP) - this.attrGridScroll;
 			boolean hovered = mx >= bx && mx < bx + SLOT && my >= by && my < by + SLOT
 				&& ForagingUi.hit(mx, my, lx, this.attrGridY, lw, this.attrGridH);
-			boolean locked = !row.unlocked();
-			PvDraw.fill(g, bx, by, SLOT, SLOT, locked ? ITEM_SLOT_LOCKED_BG : raritySlotBackground(rarityColor(row.rarity())));
-			int border = locked
-				? ITEM_SLOT_LOCKED_BORDER
-				: (hovered ? PvDraw.COLOR_ACCENT : ITEM_SLOT_BORDER);
-			g.outline(bx, by, SLOT, SLOT, border);
+			if (by + SLOT >= this.attrGridY && by <= this.attrGridY + this.attrGridH) {
+				boolean locked = !row.unlocked();
+				PvDraw.fill(g, bx, by, SLOT, SLOT, locked ? ITEM_SLOT_LOCKED_BG : raritySlotBackground(rarityColor(row.rarity())));
+				int border = locked ? ITEM_SLOT_LOCKED_BORDER : hovered ? PvDraw.COLOR_ACCENT : ITEM_SLOT_BORDER;
+				g.outline(bx, by, SLOT, SLOT, border);
+			}
+			// Item models can extend beyond their nominal GUI slot and still intersect the clip.
 			ItemStack stack = attributeIcon(row);
 			SkyBlockIconRenderer.draw(g, stack, row.iconId(), bx + 1, by + 1, 16);
-			ForagingUi.addClippedHover(this.zones, bx, by, SLOT, SLOT, lx, this.attrGridY, lw, this.attrGridH,
-				attributeTooltip(row));
+			if (hovered) {
+				ForagingUi.addClippedHover(this.zones, bx, by, SLOT, SLOT, lx, this.attrGridY, lw, this.attrGridH,
+					attributeTooltip(row));
+			}
 		}
 		g.disableScissor();
 	}
@@ -276,7 +304,7 @@ public final class AttributeShardsPage {
 
 		int inset = 4;
 		int textH = Math.max(8, font.lineHeight);
-		search.setHint(Component.literal(SEARCH_HINT));
+		search.setHint(SEARCH_HINT_TEXT);
 		search.setMaxLength(48);
 		search.setWidth(Math.max(20, boxW - inset * 2));
 		search.setHeight(textH);
@@ -316,28 +344,14 @@ public final class AttributeShardsPage {
 			return;
 		}
 
-		List<ForagingSnapshot.AttributeShardRow> notMaxed = new ArrayList<>();
-		for (ForagingSnapshot.AttributeShardRow row : rows) {
-			if (row.level() < row.maxLevel()) {
-				notMaxed.add(row);
-			}
-		}
-		double totalCost = 0;
-		for (ForagingSnapshot.AttributeShardRow row : notMaxed) {
-			totalCost += shardMaxCost(row);
-		}
-		String totalText = totalCost > 0 ? FormatUtil.compactCoins(totalCost) : "-";
-		PvDraw.textRight(g, font, totalText, rx + rw, ry, PvDraw.COLOR_GOLD);
+		refreshCosts(rows);
+		PvDraw.textRight(g, font, this.totalCostText, rx + rw, ry, PvDraw.COLOR_GOLD);
 		ry += font.lineHeight + 2;
 		PvDraw.text(g, font, "Cheapest to max", rx, ry, PvDraw.COLOR_MUTED);
 		ry += font.lineHeight + 2;
 		ry = ForagingUi.sectionSeparator(g, font, x, ry, w);
 
-		notMaxed.sort(Comparator
-			.comparingDouble(AttributeShardsPage::shardMaxCost)
-			.thenComparingInt(r -> Math.max(0, r.shardsForMax() - r.shardsOwned())));
-
-		if (notMaxed.isEmpty()) {
+		if (this.costRows.isEmpty()) {
 			String empty = this.searchQuery.isBlank() ? "All maxed" : "No matching attributes";
 			PvDraw.text(g, font, empty, rx, ry, this.searchQuery.isBlank() ? COLOR_MAXED : PvDraw.COLOR_MUTED);
 			this.attrListMaxScroll = 0;
@@ -352,32 +366,58 @@ public final class AttributeShardsPage {
 		this.attrListY = ry;
 		this.attrListW = w;
 		this.attrListH = Math.max(0, bottom - ry);
-		int contentH = notMaxed.size() * rowH;
+		int contentH = this.costRows.size() * rowH;
 		this.attrListMaxScroll = Math.max(0, contentH - this.attrListH);
 		this.attrListScroll = Math.min(this.attrListScroll, this.attrListMaxScroll);
+		PvDraw.IconTextAlign rowOffsets = PvDraw.IconTextAlign.of(0, rowH, ICON, font.lineHeight);
+		boolean mouseInClip = ForagingUi.hit(mx, my, rx, this.attrListY, rw, this.attrListH);
 
 		g.enableScissor(rx, this.attrListY, rx + rw, this.attrListY + this.attrListH);
-		int yy = this.attrListY - this.attrListScroll;
-		for (ForagingSnapshot.AttributeShardRow row : notMaxed) {
-			int need = Math.max(0, row.shardsForMax() - row.shardsOwned());
+		for (int i = 0; i < this.costRows.size(); i++) {
+			int yy = this.attrListY - this.attrListScroll + i * rowH;
+			CostRow priced = this.costRows.get(i);
+			ForagingSnapshot.AttributeShardRow row = priced.row();
 			ItemStack stack = attributeIcon(row);
-			PvDraw.IconTextAlign rowAlign = PvDraw.IconTextAlign.of(yy, rowH, ICON, font.lineHeight);
-			SkyBlockIconRenderer.draw(g, stack, row.iconId(), rx, rowAlign.iconY(), ICON);
-			String qty = "x" + FormatUtil.commas(need);
+			int textY = yy + rowOffsets.textY();
+			SkyBlockIconRenderer.draw(g, stack, row.iconId(), rx, yy + rowOffsets.iconY(), ICON);
+			String qty = priced.quantityText();
 			int qtyW = font.width(qty);
 			int nameColor = rarityColor(row.rarity());
 			PvDraw.text(g, font, ForagingUi.trim(font, row.name(), Math.max(8, rw - ICON - 8 - qtyW)),
-				rx + ICON + 4, rowAlign.textY(), nameColor);
-			PvDraw.textRight(g, font, qty, rx + rw, rowAlign.textY(), PvDraw.COLOR_ACCENT);
-			double cost = shardMaxCost(row);
-			String costText = cost > 0 ? FormatUtil.compactCoins(cost) : "-";
-			PvDraw.text(g, font, costText, rx + ICON + 4, rowAlign.textY() + font.lineHeight + 1, PvDraw.COLOR_GOLD);
-			ForagingUi.addClippedHover(this.zones, rx, yy, rw, rowH, rx, this.attrListY, rw, this.attrListH,
-				attributeTooltip(row));
-			yy += rowH;
+				rx + ICON + 4, textY, nameColor);
+			PvDraw.text(g, font, qty, rx + rw - qtyW, textY, PvDraw.COLOR_ACCENT);
+			PvDraw.text(g, font, priced.costText(), rx + ICON + 4, textY + font.lineHeight + 1, PvDraw.COLOR_GOLD);
+			if (mouseInClip && my >= yy && my < yy + rowH) {
+				ForagingUi.addClippedHover(this.zones, rx, yy, rw, rowH, rx, this.attrListY, rw, this.attrListH,
+					attributeTooltip(row));
+			}
 		}
 		g.disableScissor();
 	}
+
+	private void refreshCosts(List<ForagingSnapshot.AttributeShardRow> rows) {
+		var vyriv = VyrivPriceCache.snapshot();
+		var skyHelper = SkyHelperPriceCache.snapshot();
+		if (this.costSource == rows && this.vyrivRevision == vyriv.revision() && this.skyHelperRevision == skyHelper.revision()) return;
+		this.costSource = rows;
+		this.vyrivRevision = vyriv.revision();
+		this.skyHelperRevision = skyHelper.revision();
+		List<CostRow> next = new ArrayList<>();
+		double total = 0;
+		for (var row : rows) {
+			if (row.level() >= row.maxLevel()) continue;
+			int needed = Math.max(0, row.shardsForMax() - row.shardsOwned());
+			double unit = needed > 0 ? unitPrice(row, vyriv, skyHelper) : 0;
+			double cost = unit > 0 ? unit * needed : 0;
+			total += cost;
+			next.add(new CostRow(row, needed, cost, "x" + FormatUtil.commas(needed), cost > 0 ? FormatUtil.compactCoins(cost) : "-"));
+		}
+		next.sort(Comparator.comparingDouble(CostRow::cost).thenComparingInt(CostRow::needed));
+		this.costRows = next;
+		this.totalCostText = total > 0 ? FormatUtil.compactCoins(total) : "-";
+	}
+
+	private record CostRow(ForagingSnapshot.AttributeShardRow row, int needed, double cost, String quantityText, String costText) {}
 
 	private static ItemStack attributeIcon(ForagingSnapshot.AttributeShardRow row) {
 		ItemStack stack = SkyBlockItemFactory.iconStack(row.iconId());
@@ -405,25 +445,19 @@ public final class AttributeShardsPage {
 		return info;
 	}
 
-	private static double shardMaxCost(ForagingSnapshot.AttributeShardRow row) {
-		int need = Math.max(0, row.shardsForMax() - row.shardsOwned());
-		if (need <= 0) {
-			return 0;
-		}
-		double unit = unitPrice(row);
-		return unit > 0 ? unit * need : 0;
-	}
-
 	private static double unitPrice(ForagingSnapshot.AttributeShardRow row) {
-		double unit = ItemPricer.price(row.priceId());
+		return unitPrice(row, VyrivPriceCache.snapshot(), SkyHelperPriceCache.snapshot());
+	}
+	private static double unitPrice(ForagingSnapshot.AttributeShardRow row, VyrivPriceCache.Snapshot primary, SkyHelperPriceCache.Snapshot fallback) {
+		double unit = ItemPricer.price(row.priceId(), primary, fallback);
 		if (unit <= 0) {
-			unit = ItemPricer.price(row.iconId());
+			unit = ItemPricer.price(row.iconId(), primary, fallback);
 		}
 		if (unit <= 0) {
 			String icon = row.iconId();
 			int semi = icon == null ? -1 : icon.indexOf(';');
 			if (semi > 0) {
-				unit = ItemPricer.price(icon.substring(0, semi));
+				unit = ItemPricer.price(icon.substring(0, semi), primary, fallback);
 			}
 		}
 		return unit;

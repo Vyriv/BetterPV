@@ -1,6 +1,5 @@
 package dev.vy.betterpv.client.data;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
@@ -134,7 +133,7 @@ public final class GardenSnapshot {
 	public record PlotCell(GardenCosts.Plot plot, boolean unlocked, GardenCosts.Cost unlockCost) {
 	}
 
-	public record GreenhouseRow(String id, String name, String iconId, boolean analyzed) {
+	public record GreenhouseRow(String id, String name, String iconId, boolean discovered, boolean analyzed) {
 		public boolean discoveredOnly() {
 			return !analyzed;
 		}
@@ -1046,6 +1045,16 @@ public final class GardenSnapshot {
 		}
 	}
 
+	// Greenhouse mutation catalogue. IDs match the SkyBlock item catalogue.
+	private static final List<String> MUTATIONS = List.of(
+		"ASHWREATH", "CHOCONUT", "DUSTGRAIN", "GLOOMGOURD", "LONELILY", "SCOURROOT", "SHADEVINE", "VEILSHROOM",
+		"WITHERBLOOM", "CHOCOBERRY", "CINDERSHADE", "COALROOT", "CREAMBLOOM", "DUSKBLOOM", "THORNSHADE",
+		"BLASTBERRY", "CHEESEBITE", "CHLORONITE", "DO_NOT_EAT_SHROOM", "FLESHTRAP", "MAGIC_JELLYBEAN",
+		"NOCTILUME", "SNOOZLING", "SOGGYBUD", "TURTLELLINI", "CHORUS_FRUIT", "PLANTBOY_ADVANCE",
+		"PUFFERCLOUD", "SHELLFRUIT", "STARTLEVINE", "STOPLIGHT_PETAL", "THUNDERLING", "ZOMBUD",
+		"ALL_IN_ALOE", "DEVOURER", "GLASSCORN", "GODSEED", "JERRYFLOWER", "PHANTOMLEAF", "TIMESTALK"
+	);
+
 	static List<GreenhouseRow> buildGreenhouse(List<String> discovered, List<String> analyzed) {
 		Set<String> analyzedSet = new LinkedHashSet<>();
 		for (String id : analyzed) {
@@ -1062,12 +1071,15 @@ public final class GardenSnapshot {
 		ids.addAll(analyzedSet);
 		// Dead Plant is what a failed mutation leaves behind; the API lists it as discovered but it can't be analyzed.
 		ids.remove("DEAD_PLANT");
+		Set<String> discoveredIds = Set.copyOf(ids);
+		ids.addAll(MUTATIONS);
 		List<GreenhouseRow> rows = new ArrayList<>();
 		for (String id : ids) {
 			rows.add(new GreenhouseRow(
 				id,
 				GardenData.prettyGreenhouse(id),
 				GardenData.greenhouseIconId(id),
+				discoveredIds.contains(id),
 				analyzedSet.contains(id)
 			));
 		}

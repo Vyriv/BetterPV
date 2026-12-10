@@ -13,6 +13,8 @@ import dev.vy.betterpv.client.networth.ItemWorth;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.price.HypixelItemsCache;
 import dev.vy.betterpv.client.price.ItemPricer;
+import dev.vy.betterpv.client.price.SkyHelperPriceCache;
+import dev.vy.betterpv.client.price.VyrivPriceCache;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -25,32 +27,26 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /** Left grid renderer + page controls for Inventories. Right pane buttons stay in ProfileViewerScreen. */
 public final class InventoryPage {
-	private static final int SLOT = 18;
-	private static final int SLOT_GAP = 2;
+	static final int SLOT = 18;
+	static final int SLOT_GAP = 2;
 	private static final int PAGE_BTN = 18;
 	private static final int ARMOR_GAP = 8;
 	/** Same spacing as between inventory rows so the hotbar sits flush under the 3×9 grid. */
 	private static final int HOTBAR_GAP = SLOT_GAP;
-	private static final int GRID_PAD = 4;
+	static final int GRID_PAD = 4;
 	/** Small gap under the title for non-accessory-bag previews. */
 	private static final int PREVIEW_TOP_PAD = 6;
-	private static final int COL_GAP = 4;
-	private static final int META_GAP = 6;
-	private static final int LOADOUT_GAP = 14;
-	private static final int LOADOUT_MIN_W = 170;
-	private static final int LOADOUT_ROW_GAP = 8;
+	static final int COL_GAP = 4;
 	private static final int SEARCH_HIGHLIGHT = 0xFF55FF55;
 	private static final int PANEL_HOVER = 0x0AFFFFFF;
 	private static final int FLIP_MS = 480;
@@ -110,15 +106,22 @@ public final class InventoryPage {
 	private int missingScroll;
 	private int missingMaxScroll;
 	private List<Component> missingHoverTip;
-	private List<Component> loadoutHoverTip;
+	private final InventoryLoadoutCards loadoutCards = new InventoryLoadoutCards(this::drawSlot);
 	private List<Component> sackValueHoverTip;
 	/** Sack menu icons keyed by page so the stack cache doesn't grow every frame. */
 	private final Map<InventorySnapshot.Page, InventorySnapshot.Slot> sackMenuSlots = new IdentityHashMap<>();
 	private final ItemValueOverlay valueOverlay = new ItemValueOverlay();
+	private final Map<InventoryPane, WardrobeValuation.Cached> wardrobeValues = new EnumMap<>(InventoryPane.class);
+	private WardrobeValuation.Result wardrobeValue;
+	private boolean wardrobePriceLoading;
+	private int hoveredWardrobeColumn = -1;
+	private List<Component> wardrobeHoverTip;
 
 	public void apply(InventorySnapshot snapshot) {
 		this.snapshot = snapshot == null ? InventorySnapshot.empty() : snapshot;
 		this.pageIndex.clear();
+		this.wardrobeValues.clear();
+		this.wardrobeValue = null;
 		this.openSackIndex = null;
 		this.gemScroll = 0;
 		this.stackCache.clear();
@@ -209,8 +212,12 @@ public final class InventoryPage {
 		this.gemHoverTip = null;
 		this.accessoryTuningsHover = false;
 		this.missingHoverTip = null;
-		this.loadoutHoverTip = null;
+		this.loadoutCards.clearHover();
 		this.sackValueHoverTip = null;
+		this.wardrobeHoverTip = null;
+		this.hoveredWardrobeColumn = -1;
+		this.wardrobeValue = null;
+		this.wardrobePriceLoading = false;
 
 		if (this.pane == InventoryPane.ACCESSORY_BAG) {
 			renderAccessoryBagPanel(g, font, x, y, w, h, mouseX, mouseY);
@@ -230,7 +237,7 @@ public final class InventoryPage {
 		int headerY = y + 6;
 		if (loadouts) {
 			int gridH = y + h - (PAGE_BTN + 10) - (headerY + font.lineHeight + 4 + PREVIEW_TOP_PAD);
-			int perPage = loadoutGrid(w - 16, gridH, font)[2];
+			int perPage = InventoryLoadoutCards.layout(w - 16, gridH, font.lineHeight).cardsPerPage();
 			if (perPage != this.loadoutsPerPage) {
 				this.loadoutsPerPage = perPage;
 				rebuildSearchIndex();
@@ -257,7 +264,7 @@ public final class InventoryPage {
 		int previewW = w - 16;
 
 		if (loadouts) {
-			drawLoadoutsPage(g, font, previewX, previewTop, previewW, previewH, loadoutList, page, mouseX, mouseY);
+			this.loadoutCards.render(g, font, previewX, previewTop, previewW, previewH, loadoutList, page, this.loadoutsPerPage, mouseX, mouseY);
 		} else if (this.pane == InventoryPane.INVENTORY) {
 			InventorySnapshot.Page current = pages.isEmpty()
 				? InventorySnapshot.emptyPage("Inventory", 9)
@@ -267,7 +274,7 @@ public final class InventoryPage {
 			InventorySnapshot.Page current = pages.isEmpty()
 				? InventorySnapshot.emptyPage(this.pane.label().getString(), 9)
 				: pages.get(Math.min(page, pages.size() - 1));
-			boolean markers = this.pane == InventoryPane.WARDROBE || this.pane == InventoryPane.EQUIPMENT_WARDROBE;
+			boolean markers = isWardrobePane();
 			drawGrid(
 				g,
 				font,
@@ -282,6 +289,10 @@ public final class InventoryPage {
 				mouseX,
 				mouseY
 			);
+			if (markers) {
+				updateWardrobeValue(pages);
+				drawWardrobeValue(g, font, x + 8, x + w - 8, headerY, title, page, current, mouseX, mouseY);
+			}
 		}
 
 		if (multi) {
@@ -293,6 +304,78 @@ public final class InventoryPage {
 	}
 
 	/** Why a pane has nothing real to show (so it isn't drawn as a false empty grid), or null. */
+	private boolean isWardrobePane() {
+		return this.pane == InventoryPane.WARDROBE || this.pane == InventoryPane.EQUIPMENT_WARDROBE;
+	}
+
+	private void updateWardrobeValue(List<InventorySnapshot.Page> pages) {
+		if (!ItemPricer.isReady()) {
+			this.wardrobePriceLoading = true;
+			return;
+		}
+		var cached = this.wardrobeValues.get(this.pane);
+		if (cached == null || !WardrobeValuation.pricesMatch(cached)) {
+			cached = WardrobeValuation.calculateAsync(
+				pages, VyrivPriceCache.snapshot().revision(), SkyHelperPriceCache.snapshot().revision()
+			);
+			this.wardrobeValues.put(this.pane, cached);
+		}
+		this.wardrobePriceLoading = !cached.result().isDone() || !WardrobeValuation.pricesMatch(cached);
+		if (!this.wardrobePriceLoading) {
+			this.wardrobeValue = cached.result().getNow(null);
+		}
+	}
+
+	private void drawWardrobeValue(
+		GuiGraphicsExtractor g, Font font, int left, int right, int y, String title,
+		int page, InventorySnapshot.Page current, int mouseX, int mouseY
+	) {
+		String label = this.pane == InventoryPane.WARDROBE ? "Wardrobe value" : "Equipment value";
+		var total = this.wardrobeValue == null ? null : this.wardrobeValue.total();
+		String value = wardrobeValueText(total, false);
+		String prefix = label + ": ";
+		int valueX = right - font.width(value);
+		int labelX = valueX - font.width(prefix);
+		if (labelX < left + font.width(title) + 8) {
+			labelX = valueX;
+			prefix = "";
+		}
+		if (labelX >= left + font.width(title) + 8) {
+			PvDraw.text(g, font, prefix, labelX, y, PvDraw.COLOR_MUTED);
+			PvDraw.text(g, font, value, valueX, y, wardrobeValueColor(total));
+			if (mouseX >= labelX && mouseX < right && mouseY >= y && mouseY < y + font.lineHeight) {
+				this.wardrobeHoverTip = wardrobeValueTip(label, "All pages", total);
+			}
+		}
+		int column = this.hoveredWardrobeColumn;
+		if (column >= 0) {
+			var set = this.wardrobeValue == null || page >= this.wardrobeValue.pages().size()
+				? null : this.wardrobeValue.pages().get(page).get(column);
+			String status = current.equippedColumn() == column ? "Equipped" : "Unequipped";
+			this.wardrobeHoverTip = wardrobeValueTip("Set value", status, set);
+		}
+	}
+
+	private List<Component> wardrobeValueTip(String label, String detail, WardrobeValuation.Summary summary) {
+		var lines = new ArrayList<Component>();
+		lines.add(PvDraw.styled(label, PvDraw.COLOR_TEXT, true));
+		lines.add(PvDraw.styled(detail, PvDraw.COLOR_MUTED, false));
+		lines.add(PvDraw.styled(wardrobeValueText(summary, true), wardrobeValueColor(summary), false));
+		return lines;
+	}
+
+	private String wardrobeValueText(WardrobeValuation.Summary summary, boolean exact) {
+		if (summary == null) return this.wardrobePriceLoading ? "Loading prices" : "Price unavailable";
+		if (summary.items() == 0) return this.snapshot.inventoryApi() ? "Empty" : "Inventory unavailable";
+		if (summary.coins() <= 0) return "Price unavailable";
+		long coins = Math.round(summary.coins());
+		return exact ? FormatUtil.commas(coins) + " coins" : FormatUtil.shortCoins(coins);
+	}
+
+	private static int wardrobeValueColor(WardrobeValuation.Summary summary) {
+		return summary != null && summary.coins() > 0 ? PvDraw.COLOR_GOLD : PvDraw.COLOR_MUTED;
+	}
+
 	private String unavailableReason(InventoryPane pane) {
 		return switch (pane) {
 			case PERSONAL_VAULT -> !this.snapshot.inventoryApi()
@@ -493,8 +576,9 @@ public final class InventoryPage {
 			PvTooltip.drawComponents(g, font, this.missingHoverTip, mouseX, mouseY, screenW, screenH);
 			return;
 		}
-		if (this.loadoutHoverTip != null && !this.loadoutHoverTip.isEmpty()) {
-			PvTooltip.drawComponents(g, font, this.loadoutHoverTip, mouseX, mouseY, screenW, screenH);
+		List<Component> loadoutTip = this.loadoutCards.hoverTip();
+		if (loadoutTip != null && !loadoutTip.isEmpty()) {
+			PvTooltip.drawComponents(g, font, loadoutTip, mouseX, mouseY, screenW, screenH);
 			return;
 		}
 		if (this.accessoryTuningsHover) {
@@ -508,12 +592,20 @@ public final class InventoryPage {
 			PvTooltip.drawComponents(g, font, this.sackValueHoverTip, mouseX, mouseY, screenW, screenH);
 			return;
 		}
+		if (this.wardrobeHoverTip != null) {
+			PvTooltip.drawComponents(g, font, this.wardrobeHoverTip, mouseX, mouseY, screenW, screenH);
+			return;
+		}
 		if (this.hoveredSlot != null && !this.hoveredStack.isEmpty()) {
 			int sackIndex = sackMenuIndex(this.hoveredSlot);
 			List<Component> tip;
 			if (sackIndex >= 0) {
 				tip = new ArrayList<>(SkyBlockItemFactory.tooltipLines(this.hoveredSlot, this.hoveredStack, false));
 				ItemTooltipEnricher.appendSackValue(tip, sackValues().get(sackIndex));
+			} else if (isWardrobePane()) {
+				tip = SkyBlockItemFactory.tooltipLines(this.hoveredSlot, this.hoveredStack, false);
+				var item = this.wardrobeValue == null ? null : this.wardrobeValue.items().get(this.hoveredSlot);
+				ItemTooltipEnricher.appendWardrobeValue(tip, item, this.wardrobePriceLoading);
 			} else {
 				tip = SkyBlockItemFactory.tooltipLines(this.hoveredSlot, this.hoveredStack);
 			}
@@ -569,18 +661,10 @@ public final class InventoryPage {
 		if (slot == null || slot.isEmpty()) {
 			return;
 		}
-		InventoryDecoder.Stack worth = new InventoryDecoder.Stack(
-			slot.id(),
-			slot.count(),
-			slot.extraAttributes() == null ? new net.minecraft.nbt.CompoundTag() : slot.extraAttributes(),
-			slot.lore() == null ? List.of() : slot.lore(),
-			slot.soulbound(),
-			slot.displayName(),
-			slot.dyeColor(),
-			slot.skullValue(),
-			slot.skullSignature()
-		);
-		ItemWorth.Breakdown breakdown = ItemWorth.breakdown(worth);
+		ItemWorth.Breakdown breakdown = isWardrobePane()
+			? (this.wardrobeValue == null ? null : this.wardrobeValue.items().get(slot))
+			: ItemTooltipEnricher.itemBreakdown(slot);
+		if (breakdown == null || (isWardrobePane() && breakdown.total() <= 0)) return;
 		String title = slot.displayName() != null && !slot.displayName().isBlank()
 			? slot.displayName().replaceAll("§.", "").trim()
 			: SkyBlockItemFactory.plainDisplayName(slot.id());
@@ -1139,270 +1223,9 @@ public final class InventoryPage {
 		return t < 0.5F ? 4F * t * t * t : 1F - (float) Math.pow(-2F * t + 2F, 3) / 2F;
 	}
 
-	private void drawLoadoutsPage(
-		GuiGraphicsExtractor g,
-		Font font,
-		int x,
-		int y,
-		int w,
-		int h,
-		List<InventorySnapshot.Loadout> all,
-		int page,
-		int mouseX,
-		int mouseY
-	) {
-		if (all.isEmpty()) {
-			PvDraw.textCentered(g, font, "Empty", x + w / 2, y + h / 2, PvDraw.COLOR_MUTED);
-			return;
-		}
-		int[] grid = loadoutGrid(w, h, font);
-		int cols = grid[0];
-		boolean compact = grid[3] != 0;
-		int perPage = this.loadoutsPerPage;
-		int start = page * perPage;
-		int end = Math.min(all.size(), start + perPage);
-		int cardW = (w - LOADOUT_GAP * (cols - 1)) / cols;
-		int cardH = compact ? loadoutCompactHeight(font) : loadoutCardHeight(font);
-		for (int i = start; i < end; i++) {
-			int col = (i - start) % cols;
-			int row = (i - start) / cols;
-			int cx = x + col * (cardW + LOADOUT_GAP);
-			int cy = y + row * (cardH + LOADOUT_ROW_GAP);
-			if (row > 0 && col == 0) {
-				PvDraw.fill(g, x, cy - LOADOUT_ROW_GAP / 2, w, 1, PvDraw.COLOR_DIVIDER);
-			}
-			if (compact) {
-				drawLoadoutCompactCard(g, font, cx, cy, cardW, all.get(i), mouseX, mouseY);
-			} else {
-				drawLoadoutCard(g, font, cx, cy, cardW, cardH, all.get(i), mouseX, mouseY);
-			}
-		}
-	}
-
-	/**
-	 * {cols, rows, perPage, compact}. Callers pass a height that already excludes the pager row.
-	 * Two rows of full cards need ~206px, more than the usual panel gives, so fall back to compact cards there.
-	 */
-	private static int[] loadoutGrid(int w, int h, Font font) {
-		int cols = Math.max(2, Math.min(3, (w + LOADOUT_GAP) / (LOADOUT_MIN_W + LOADOUT_GAP)));
-		int rows = Math.max(1, (h + LOADOUT_ROW_GAP) / (loadoutCardHeight(font) + LOADOUT_ROW_GAP));
-		if (rows < 2) {
-			int compactRows = Math.max(1, (h + LOADOUT_ROW_GAP) / (loadoutCompactHeight(font) + LOADOUT_ROW_GAP));
-			if (compactRows > rows) {
-				return new int[] {cols, compactRows, cols * compactRows, 1};
-			}
-		}
-		return new int[] {cols, rows, cols * rows, 0};
-	}
-
-	private static int loadoutCardHeight(Font font) {
-		return GRID_PAD + font.lineHeight + 4 + 4 * SLOT + 3 * SLOT_GAP + GRID_PAD;
-	}
-
-	private static int loadoutCompactHeight(Font font) {
-		return GRID_PAD + font.lineHeight + 4 + 2 * SLOT + SLOT_GAP + GRID_PAD;
-	}
-
 	private int loadoutPageCount() {
 		int perPage = Math.max(1, this.loadoutsPerPage);
 		return Math.max(1, (Math.max(1, this.snapshot.loadouts().size()) + perPage - 1) / perPage);
-	}
-
-	private static String loadoutTreesLabel(InventorySnapshot.Loadout loadout) {
-		List<String> parts = new ArrayList<>(2);
-		if (loadout.hotmPreset() != null) {
-			parts.add("HOTM " + loadout.hotmPreset());
-		}
-		if (loadout.hotfPreset() != null) {
-			parts.add("HOTF " + loadout.hotfPreset());
-		}
-		return String.join("  ", parts);
-	}
-
-	private static List<Component> loadoutTreesTooltip(InventorySnapshot.Loadout loadout) {
-		List<Component> lines = new ArrayList<>();
-		lines.add(PvDraw.styled("Skill Tree Presets", PvDraw.COLOR_TEXT, true));
-		if (loadout.hotmPreset() != null) {
-			lines.add(treePresetLine("HOTM ", loadout.hotmPreset()));
-		}
-		if (loadout.hotfPreset() != null) {
-			lines.add(treePresetLine("HOTF ", loadout.hotfPreset()));
-		}
-		lines.add(Component.empty());
-		lines.add(PvDraw.styled("HOTM/HOTF tabs show the active preset", PvDraw.COLOR_MUTED, false));
-		return lines;
-	}
-
-	private static List<Component> loadoutSummaryTooltip(InventorySnapshot.Loadout loadout) {
-		List<Component> lines = new ArrayList<>();
-		lines.add(SkyBlockStats.loadoutName(loadout.name()));
-		lines.add(labelledLine("Power ", SkyBlockStats.powerName(loadout.powerStone())));
-		lines.add(labelledLine("Tuning ", SkyBlockStats.tuningStats(loadout.tuning())));
-		lines.add(labelledLine("Pet ", PvDraw.styled(loadout.petLabel().isBlank() ? "-" : loadout.petLabel(), loadoutPetColor(loadout), false)));
-		if (loadout.hotmPreset() != null) {
-			lines.add(treePresetLine("HOTM ", loadout.hotmPreset()));
-		}
-		if (loadout.hotfPreset() != null) {
-			lines.add(treePresetLine("HOTF ", loadout.hotfPreset()));
-		}
-		if (loadout.hotmPreset() == null && loadout.hotfPreset() == null) {
-			lines.add(PvDraw.styled("No HOTM/HOTF preset", PvDraw.COLOR_MUTED, false));
-		}
-		return lines;
-	}
-
-	private static Component labelledLine(String label, Component value) {
-		MutableComponent line = Component.empty();
-		line.append(PvDraw.styled(label, PvDraw.COLOR_MUTED, false));
-		line.append(value);
-		return line;
-	}
-
-	private static int loadoutPetColor(InventorySnapshot.Loadout loadout) {
-		if (loadout.pet() != null && !loadout.pet().isEmpty()) {
-			String tier = SkyBlockItemFactory.resolveTier(loadout.pet().id());
-			if (!tier.isBlank()) {
-				return SkyBlockItemFactory.tierArgb(tier);
-			}
-		}
-		return PvDraw.COLOR_TEXT;
-	}
-
-	/** Two slot rows (equipment, armor) with pet and power beside; details move to the header hover. */
-	private void drawLoadoutCompactCard(
-		GuiGraphicsExtractor g,
-		Font font,
-		int x,
-		int y,
-		int w,
-		InventorySnapshot.Loadout loadout,
-		int mouseX,
-		int mouseY
-	) {
-		int startY = y + GRID_PAD;
-		int left = x + GRID_PAD;
-		String trees = loadoutTreesLabel(loadout);
-		int treesW = trees.isEmpty() ? 0 : font.width(trees);
-		int nameW = Math.max(20, w - GRID_PAD * 2 - (treesW > 0 ? treesW + 6 : 0));
-		Component name = SkyBlockStats.loadoutName(loadout.name());
-		if (font.width(name) > nameW) {
-			name = SkyBlockStats.loadoutName(trimToWidth(font, loadout.name(), nameW - font.width("..")));
-		}
-		PvDraw.text(g, font, name, left, startY);
-		if (treesW > 0) {
-			PvDraw.text(g, font, trees, x + w - GRID_PAD - treesW, startY, PvDraw.COLOR_MUTED);
-		}
-		if (mouseX >= x && mouseX < x + w && mouseY >= startY - 1 && mouseY < startY + font.lineHeight) {
-			this.loadoutHoverTip = loadoutSummaryTooltip(loadout);
-		}
-
-		int eqY = startY + font.lineHeight + 4;
-		int armorY = eqY + SLOT + SLOT_GAP;
-		for (int i = 0; i < 4; i++) {
-			int sx = left + i * (SLOT + SLOT_GAP);
-			drawSlot(g, font, sx, eqY, i < loadout.equipment().size() ? loadout.equipment().get(i) : null, mouseX, mouseY);
-			drawSlot(g, font, sx, armorY, i < loadout.armor().size() ? loadout.armor().get(i) : null, mouseX, mouseY);
-		}
-
-		int sideX = left + 4 * SLOT + 3 * SLOT_GAP + META_GAP;
-		int sideW = Math.max(0, x + w - GRID_PAD - sideX);
-		drawSlot(g, font, sideX, eqY, loadout.pet(), mouseX, mouseY);
-		if (loadout.pet() == null || loadout.pet().isEmpty()) {
-			g.item(new ItemStack(Items.BONE), sideX + 1, eqY + 1);
-		}
-		if (sideW > 8) {
-			PvDraw.text(g, font, trimComponent(font, SkyBlockStats.powerName(loadout.powerStone()), sideW),
-				sideX, PvDraw.centeredTextY(font, armorY, SLOT));
-		}
-	}
-
-	private static Component treePresetLine(String label, int preset) {
-		MutableComponent line = Component.empty();
-		line.append(PvDraw.styled(label, PvDraw.COLOR_MUTED, false));
-		line.append(PvDraw.styled("Preset " + preset, PvDraw.COLOR_TEXT, false));
-		return line;
-	}
-
-	/** Equipment column left of armor (both top→bottom), metadata under/ beside. */
-	private void drawLoadoutCard(
-		GuiGraphicsExtractor g,
-		Font font,
-		int x,
-		int y,
-		int w,
-		int h,
-		InventorySnapshot.Loadout loadout,
-		int mouseX,
-		int mouseY
-	) {
-		int gearW = SLOT + COL_GAP + SLOT;
-		int startY = y + GRID_PAD;
-		String trees = loadoutTreesLabel(loadout);
-		int treesW = trees.isEmpty() ? 0 : font.width(trees);
-		int nameW = Math.max(20, w - GRID_PAD * 2 - (treesW > 0 ? treesW + 6 : 0));
-		Component name = SkyBlockStats.loadoutName(loadout.name());
-		if (font.width(name) > nameW) {
-			name = SkyBlockStats.loadoutName(trimToWidth(font, loadout.name(), nameW - font.width("..")));
-		}
-		PvDraw.text(g, font, name, x + GRID_PAD, startY);
-		if (treesW > 0) {
-			int treesX = x + w - GRID_PAD - treesW;
-			PvDraw.text(g, font, trees, treesX, startY, PvDraw.COLOR_MUTED);
-			if (mouseX >= treesX && mouseX < treesX + treesW && mouseY >= startY - 1 && mouseY < startY + font.lineHeight) {
-				this.loadoutHoverTip = loadoutTreesTooltip(loadout);
-			}
-		}
-		int gearTop = startY + font.lineHeight + 4;
-		int eqX = x + GRID_PAD;
-		int armorX = eqX + SLOT + COL_GAP;
-		for (int i = 0; i < 4; i++) {
-			int sy = gearTop + i * (SLOT + SLOT_GAP);
-			drawSlot(g, font, eqX, sy, i < loadout.equipment().size() ? loadout.equipment().get(i) : null, mouseX, mouseY);
-			drawSlot(g, font, armorX, sy, i < loadout.armor().size() ? loadout.armor().get(i) : null, mouseX, mouseY);
-		}
-
-		int metaX = eqX + gearW + META_GAP;
-		int metaW = Math.max(40, w - (metaX - x) - GRID_PAD);
-		int my = gearTop;
-		PvDraw.text(g, font, "Power", metaX, my, PvDraw.COLOR_MUTED);
-		my += font.lineHeight + 1;
-		PvDraw.text(g, font, trimComponent(font, SkyBlockStats.powerName(loadout.powerStone()), metaW), metaX, my);
-		my += font.lineHeight + 4;
-
-		PvDraw.text(g, font, "Tuning", metaX, my, PvDraw.COLOR_MUTED);
-		my += font.lineHeight + 1;
-		Component tune = SkyBlockStats.tuningStats(loadout.tuning());
-		if (font.width(tune) <= metaW) {
-			PvDraw.text(g, font, tune, metaX, my);
-		} else {
-			g.enableScissor(metaX, my, metaX + metaW, my + font.lineHeight + 1);
-			PvDraw.text(g, font, tune, metaX, my);
-			g.disableScissor();
-		}
-		my += font.lineHeight + 4;
-
-		PvDraw.text(g, font, "Pet", metaX, my, PvDraw.COLOR_MUTED);
-		my += font.lineHeight + 2;
-		drawSlot(g, font, metaX, my, loadout.pet(), mouseX, mouseY);
-		if (loadout.pet() == null || loadout.pet().isEmpty()) {
-			g.item(new ItemStack(Items.BONE), metaX + 1, my + 1);
-		}
-		String petText = loadout.petLabel().isBlank() ? "-" : loadout.petLabel();
-		int petColor = PvDraw.COLOR_TEXT;
-		if (loadout.pet() != null && !loadout.pet().isEmpty()) {
-			String tier = SkyBlockItemFactory.resolveTier(loadout.pet().id());
-			if (!tier.isBlank()) {
-				petColor = SkyBlockItemFactory.tierArgb(tier);
-			}
-		}
-		PvDraw.text(
-			g,
-			font,
-			trimToWidth(font, petText, Math.max(20, metaW - SLOT - 4)),
-			metaX + SLOT + 4,
-			PvDraw.centeredTextY(font, my, SLOT),
-			petColor
-		);
 	}
 
 	private void drawPlayerInventory(
@@ -1741,6 +1564,9 @@ public final class InventoryPage {
 					col == equippedColumn ? Items.DYE.lime() : Items.DYE.lightGray()
 				);
 				g.item(dye, dyeX + 1, dyeY + 1);
+				if (mouseX >= dyeX && mouseX < dyeX + SLOT && mouseY >= dyeY && mouseY < dyeY + SLOT) {
+					this.hoveredWardrobeColumn = col;
+				}
 			}
 		}
 
@@ -1893,7 +1719,7 @@ public final class InventoryPage {
 		return value.replaceAll("§.", "").toLowerCase(Locale.ROOT);
 	}
 
-	private static String trimToWidth(Font font, String value, int maxW) {
+	static String trimToWidth(Font font, String value, int maxW) {
 		if (value == null) {
 			return "";
 		}
@@ -1912,7 +1738,7 @@ public final class InventoryPage {
 		return sb + ellipsis;
 	}
 
-	private static Component trimComponent(Font font, Component value, int maxW) {
+	static Component trimComponent(Font font, Component value, int maxW) {
 		if (value == null) {
 			return Component.empty();
 		}

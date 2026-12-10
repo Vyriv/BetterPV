@@ -24,6 +24,9 @@ final class NeuItemResolver {
 		"ItemModel\\s*:\\s*\"([^\"]+)\"",
 		Pattern.CASE_INSENSITIVE
 	);
+	private static final String[] COLOR_PREFIXES = java.util.Arrays.stream(LegacyMaterialMap.COLOR_NAMES)
+		.map(color -> color + "_").toArray(String[]::new);
+	private static final int[] PET_RARITIES = {3, 4, 5, 2, 1, 0};
 	/** Rarity word in NEU lore tails. */
 	static final Pattern RARITY_WORD = Pattern.compile(
 		"(?i)\\b(COMMON|UNCOMMON|RARE|EPIC|LEGENDARY|MYTHIC|DIVINE|VERY[_ ]SPECIAL|SPECIAL|ULTIMATE)\\b"
@@ -60,28 +63,28 @@ final class NeuItemResolver {
 		if ("RUBY_VEILSHROOM".equals(key)) {
 			addCandidate(out, "VEILSHROOM");
 		}
-		Matcher rune = SACK_RUNE_ID.matcher(key);
-		if (rune.matches()) {
-			addCandidate(out, rune.group(1) + "_RUNE;" + rune.group(2));
+		if (key.startsWith("RUNE_")) {
+			Matcher rune = SACK_RUNE_ID.matcher(key);
+			if (rune.matches()) addCandidate(out, rune.group(1) + "_RUNE;" + rune.group(2));
 		}
 		// Cofl / AH pet tags: PET_JELLYFISH → NEU JELLYFISH;3 (not PET_ITEM_*).
 		if (key.startsWith("PET_") && !key.startsWith("PET_ITEM_")) {
 			String type = key.substring(4);
 			if (!type.isBlank()) {
-				for (int i : new int[] { 3, 4, 5, 2, 1, 0 }) {
+				for (int i : PET_RARITIES) {
 					addCandidate(out, type + ";" + i);
 				}
 				addCandidate(out, type);
 			}
 		}
 		// COLOUR_STAINED_GLASS_PANE / COLOUR_WOOL / etc. → legacy NEU damage form
-		for (String color : LegacyMaterialMap.COLOR_NAMES) {
-			String prefix = color + "_";
+		for (int colorIndex = 0; colorIndex < COLOR_PREFIXES.length; colorIndex++) {
+			String prefix = COLOR_PREFIXES[colorIndex];
 			if (!key.startsWith(prefix)) {
 				continue;
 			}
 			String rest = key.substring(prefix.length());
-			Integer damage = LegacyMaterialMap.COLOR_DAMAGE.get(color);
+			Integer damage = LegacyMaterialMap.COLOR_DAMAGE.get(LegacyMaterialMap.COLOR_NAMES[colorIndex]);
 			if (damage == null) {
 				break;
 			}

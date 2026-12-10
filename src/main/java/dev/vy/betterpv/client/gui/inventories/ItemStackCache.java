@@ -48,7 +48,6 @@ final class ItemStackCache {
 			return;
 		}
 		ITEM_MODEL_BY_ID.put(skyblockId.toUpperCase(Locale.ROOT), model);
-		SkyBlockItemIconCache.getOrRequest(model);
 	}
 
 	static void copyItemModel(String fromId, String toId) {

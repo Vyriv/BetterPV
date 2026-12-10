@@ -16,6 +16,12 @@ import static dev.vy.betterpv.client.gui.garden.GardenUi.*;
 /** Garden greenhouse subpage. */
 public final class GreenhousePage {
 	private int scroll;
+	private List<GardenSnapshot.GreenhouseRow> countedRows;
+	private int analyzed;
+	private int discovered;
+	private ItemStack lime;
+	private ItemStack yellow;
+	private ItemStack grey;
 	private int maxScroll;
 	private int scrollTop;
 	private int scrollH;
@@ -28,10 +34,13 @@ public final class GreenhousePage {
 
 		GardenSnapshot.GreenhouseMeta meta = snap.greenhouseMeta();
 		List<GardenSnapshot.GreenhouseRow> rows = snap.greenhouse();
-		int analyzed = 0;
-		for (GardenSnapshot.GreenhouseRow row : rows) {
-			if (row.analyzed()) {
-				analyzed++;
+		if (this.countedRows != rows) {
+			this.countedRows = rows;
+			this.analyzed = 0;
+			this.discovered = 0;
+			for (var row : rows) {
+				if (row.analyzed()) this.analyzed++;
+				if (row.discovered()) this.discovered++;
 			}
 		}
 
@@ -41,8 +50,8 @@ public final class GreenhousePage {
 		PvDraw.text(g, font, "Greenhouse", lx, ly, PvDraw.COLOR_MUTED);
 		ly += font.lineHeight + 3;
 		ly = GardenUi.statLine(g, font, "Analyzed", String.valueOf(analyzed), lx, ly, lw, COMPLETED_C) + 1;
-		ly = GardenUi.statLine(g, font, "Discovered", String.valueOf(rows.size()), lx, ly, lw, GOLD) + 1;
-		ly = GardenUi.statLine(g, font, "Not Analyzed", String.valueOf(rows.size() - analyzed), lx, ly, lw, GOLD) + 1;
+		ly = GardenUi.statLine(g, font, "Discovered", String.valueOf(discovered), lx, ly, lw, GOLD) + 1;
+		ly = GardenUi.statLine(g, font, "Not Analyzed", String.valueOf(discovered - analyzed), lx, ly, lw, GOLD) + 1;
 		ly = GardenUi.statLine(g, font, "Tracked", String.valueOf(rows.size()), lx, ly, lw, PvDraw.COLOR_TEXT) + 4;
 
 		boolean island = snap.islandLoaded();
@@ -84,8 +93,11 @@ public final class GreenhousePage {
 		this.maxScroll = Math.max(0, gridRows * (cellH + SLOT_GAP) - gridH);
 		this.scroll = Math.min(this.scroll, this.maxScroll);
 
-		ItemStack lime = new ItemStack(Items.DYE.lime());
-		ItemStack yellow = new ItemStack(Items.DYE.yellow());
+		if (this.lime == null) {
+			this.lime = new ItemStack(Items.DYE.lime());
+			this.yellow = new ItemStack(Items.DYE.yellow());
+			this.grey = new ItemStack(Items.DYE.gray());
+		}
 
 		if (rows.isEmpty()) {
 			PvDraw.textCentered(g, font, "No greenhouse crops", x + leftW + GAP + rightW / 2, y + h / 2, PvDraw.COLOR_MUTED);
@@ -106,9 +118,9 @@ public final class GreenhousePage {
 			GardenUi.drawCellBorder(g, bx, by, cellW, cellH);
 			int iconX = bx + (cellW - ICON) / 2;
 			GardenUi.drawIcon(g, gh.iconId(), iconX, by + 2, ICON, GardenData.greenhousePackModel(gh.id()));
-			g.item(gh.analyzed() ? lime : yellow, iconX, by + 2 + ICON + 2);
-			String status = gh.analyzed() ? "Analyzed" : "Discovered";
-			int statusColor = gh.analyzed() ? COMPLETED_C : GOLD;
+			g.item(gh.analyzed() ? lime : gh.discovered() ? yellow : grey, iconX, by + 2 + ICON + 2);
+			String status = gh.analyzed() ? "Analyzed" : gh.discovered() ? "Discovered, not analyzed" : "Undiscovered";
+			int statusColor = gh.analyzed() ? COMPLETED_C : gh.discovered() ? GOLD : PvDraw.COLOR_MUTED;
 			ui.zones.add(new GardenUi.HoverZone(bx, by, cellW, cellH, List.of(
 				PvTooltip.Line.of(gh.name(), PvDraw.COLOR_TEXT),
 				PvTooltip.Line.of(status, statusColor)

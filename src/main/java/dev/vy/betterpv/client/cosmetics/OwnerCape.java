@@ -27,8 +27,7 @@ final class OwnerCape {
 			version,
 			profileKey(profile),
 			skin,
-			customization.capeResourcePath(),
-			customization.capeUrl());
+			capeTexture);
 		PlayerSkin cached = CAPE_CACHE.getCached(cacheKey);
 		if (cached != null) return cached;
 
@@ -52,6 +51,6 @@ final class OwnerCape {
 		return profile.name() == null ? "" : profile.name().toLowerCase(Locale.ROOT);
 	}
 
-	private record CapeCacheKey(long version, String profileKey, PlayerSkin skin, String capeResourcePath, String capeUrl) {
+	private record CapeCacheKey(long version, String profileKey, PlayerSkin skin, ClientAsset.Texture texture) {
 	}
 }

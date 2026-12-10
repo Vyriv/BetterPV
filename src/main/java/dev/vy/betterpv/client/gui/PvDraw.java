@@ -56,6 +56,11 @@ public final class PvDraw {
 		g.outline(x, y, w, h, COLOR_BORDER);
 	}
 
+	public static void modelPanel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+		fill(g, x, y, w, h, 0xFF15151E);
+		g.outline(x, y, w, h, COLOR_BORDER);
+	}
+
 	public static void layeredPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int pad) {
 		fill(g, x, y, w, h, COLOR_PANEL_INNER);
 		g.outline(x, y, w, h, COLOR_BORDER);

@@ -1,190 +1,102 @@
 package dev.vy.betterpv.client.gui.inventories;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import dev.vy.betterpv.BetterPV;
+import com.mojang.blaze3d.platform.TextureUtil;
 import dev.vy.betterpv.client.neu.SkyBlockPackCache;
+import dev.vy.betterpv.client.texture.ClientTextureCache;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
+import org.lwjgl.system.MemoryUtil;
 
-/**
- * Registers Hypixel SkyBlock item PNGs as dynamic GUI textures
- * (paper items, drills, attuned daggers, animated icons, …).
- */
+/** Official PNG fallback for models unavailable through Minecraft's item renderer. */
 public final class SkyBlockItemIconCache {
-	private static final Map<String, IconState> BY_MODEL = new ConcurrentHashMap<>();
+	private static final int MAX_TEXTURE_EDGE = 4096;
+	private static final long MAX_TEXTURE_PIXELS = 4L * 1024 * 1024;
+	private static final ClientTextureCache CACHE = new ClientTextureCache("dynamic_items", 16,
+		model -> composeLayers(SkyBlockPackCache.resolveTextureLayers(model)));
 
-	private SkyBlockItemIconCache() {
-	}
+	private SkyBlockItemIconCache() {}
 
-	public static void clear() {
-		BY_MODEL.clear();
-	}
+	public static void onResourceReload() { CACHE.invalidatePending(); }
 
-	/** Kick pack download; icons register as textures become available. */
-	public static void ensurePack() {
-		SkyBlockPackCache.start();
-	}
+	public static void close() { CACHE.close(); }
 
-	/**
-	 * @param itemModel e.g. {@code hypixel_skyblock:item/uncategorized/magma_chunk}
-	 * @return texture id when loaded, otherwise {@code null} (request may still be in flight)
-	 */
+	public static void ensurePack() { SkyBlockPackCache.start(); }
+
 	public static Identifier getOrRequest(String itemModel) {
-		if (itemModel == null || itemModel.isBlank()) {
-			return null;
-		}
-		String key = itemModel.trim().toLowerCase(Locale.ROOT);
-		if (!key.startsWith("hypixel_skyblock:")) {
-			return null;
-		}
-		IconState state = BY_MODEL.computeIfAbsent(key, IconState::new);
-		if (state.textureId != null && state.loaded) {
-			return state.textureId;
-		}
-		if (state.failed) {
-			return null;
-		}
-		tryLoad(state);
-		return state.loaded ? state.textureId : null;
+		if (itemModel == null) return null;
+		String key = modelKey(itemModel);
+		if (!key.startsWith("hypixel_skyblock:")) return null;
+		var texture = CACHE.peek(key);
+		if (texture != null) return texture.id();
+		if (!SkyBlockPackCache.wasPrepared()) return null;
+		texture = CACHE.request(key);
+		return texture == null ? null : texture.id();
 	}
 
 	public static int textureSize(String itemModel) {
-		if (itemModel == null) {
-			return 16;
-		}
-		IconState state = BY_MODEL.get(itemModel.trim().toLowerCase(Locale.ROOT));
-		return state != null && state.size > 0 ? state.size : 16;
+		var texture = itemModel == null ? null : CACHE.peek(modelKey(itemModel));
+		return texture == null ? 16 : texture.size();
 	}
 
-	private static void tryLoad(IconState state) {
-		if (!state.requested.compareAndSet(false, true)) {
-			return;
-		}
-		SkyBlockPackCache.start();
-		if (!SkyBlockPackCache.isReady()) {
-			// Pack still downloading - allow another attempt later.
-			state.requested.set(false);
-			return;
-		}
-		List<Path> layers = SkyBlockPackCache.resolveTextureLayers(state.model);
-		if (layers.isEmpty()) {
-			state.failed = true;
-			return;
-		}
-		NativeImage image;
-		try {
-			image = composeLayers(layers);
-		} catch (IOException exception) {
-			state.failed = true;
-			BetterPV.LOGGER.warn("[BetterPV] Failed reading item icon {}: {}", state.model, exception.toString());
-			return;
-		}
-		if (image == null) {
-			state.failed = true;
-			return;
-		}
-		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
-			image.close();
-			state.requested.set(false);
-			return;
-		}
-		final NativeImage toRegister = image;
-		client.execute(() -> {
-			try {
-				int size = Math.max(toRegister.getWidth(), toRegister.getHeight());
-				Identifier id = Identifier.fromNamespaceAndPath(
-					BetterPV.MOD_ID,
-					"dynamic_items/" + UUID.nameUUIDFromBytes(state.model.getBytes(StandardCharsets.UTF_8))
-				);
-				client.getTextureManager().register(id, new DynamicTexture(() -> "BetterPV item " + state.model, toRegister));
-				state.size = size;
-				state.textureId = id;
-				state.loaded = true;
-			} catch (Exception exception) {
-				toRegister.close();
-				state.failed = true;
-				BetterPV.LOGGER.warn("[BetterPV] Failed registering item icon {}: {}", state.model, exception.toString());
-			}
-		});
-	}
+	private static String modelKey(String itemModel) { return itemModel.trim().toLowerCase(Locale.ROOT); }
 
-	private static NativeImage composeLayers(List<Path> layers) throws IOException {
+	static NativeImage composeLayers(List<Path> layers) throws IOException {
 		NativeImage composed = null;
-		for (Path layer : layers) {
-			NativeImage frame;
-			try (InputStream in = Files.newInputStream(layer)) {
-				frame = firstFrame(NativeImage.read(in));
+		try {
+			for (Path layer : layers) {
+				try (var image = readLayer(layer)) {
+					int width = image.getWidth();
+					int height = image.getHeight();
+					// Animated sheets use the first frame, at the upper-left in either orientation.
+					if (width < height && height % width == 0) height = width;
+					if (height < width && width % height == 0) width = height;
+					if (composed == null) {
+						composed = new NativeImage(width, height, true);
+					}
+					blitLayer(composed, image, width, height);
+				}
 			}
-			if (composed == null) {
-				composed = new NativeImage(frame.getWidth(), frame.getHeight(), true);
-				composed.fillRect(0, 0, composed.getWidth(), composed.getHeight(), 0);
-			}
-			blitLayer(composed, frame);
-			frame.close();
+			return composed;
+		} catch (IOException | RuntimeException | Error exception) {
+			if (composed != null) composed.close();
+			throw exception;
 		}
-		return composed;
 	}
 
-	/** Animated item sheets are width×(N·width); keep the first frame for GUI icons. */
-	private static NativeImage firstFrame(NativeImage image) {
-		int width = image.getWidth();
-		int height = image.getHeight();
-		if (width <= 0 || height <= 0) {
-			return image;
+	private static NativeImage readLayer(Path layer) throws IOException {
+		try (var input = Files.newInputStream(layer)) {
+			var png = TextureUtil.readResource(input);
+			try {
+				// PNG stores the IHDR dimensions in big-endian order at offsets 16 and 20.
+				if (png.limit() < 33) throw new IOException("Invalid item texture header");
+				png.order(ByteOrder.BIG_ENDIAN);
+				int width = png.getInt(16);
+				int height = png.getInt(20);
+				if (width < 1 || height < 1 || width > MAX_TEXTURE_EDGE || height > MAX_TEXTURE_EDGE
+					|| (long) width * height > MAX_TEXTURE_PIXELS) {
+					throw new IOException("Invalid item texture dimensions");
+				}
+				return NativeImage.read(png);
+			} finally {
+				MemoryUtil.memFree(png);
+			}
 		}
-		if (height > width && height % width == 0) {
-			NativeImage frame = new NativeImage(width, width, true);
-			image.copyRect(frame, 0, 0, 0, 0, width, width, false, false);
-			image.close();
-			return frame;
-		}
-		if (width > height && width % height == 0) {
-			NativeImage frame = new NativeImage(height, height, true);
-			image.copyRect(frame, 0, 0, 0, 0, height, height, false, false);
-			image.close();
-			return frame;
-		}
-		return image;
 	}
 
-	private static void blitLayer(NativeImage target, NativeImage source) {
-		int w = Math.min(target.getWidth(), source.getWidth());
-		int h = Math.min(target.getHeight(), source.getHeight());
+	private static void blitLayer(NativeImage target, NativeImage source, int width, int height) {
+		int w = Math.min(target.getWidth(), width);
+		int h = Math.min(target.getHeight(), height);
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				int pixel = source.getPixel(x, y);
-				int alpha = (pixel >>> 24) & 0xFF;
-				if (alpha == 0) {
-					continue;
-				}
-				target.setPixel(x, y, pixel);
+				if ((pixel >>> 24) != 0) target.setPixel(x, y, pixel);
 			}
-		}
-	}
-
-	private static final class IconState {
-		final String model;
-		final AtomicBoolean requested = new AtomicBoolean();
-		volatile Identifier textureId;
-		volatile boolean loaded;
-		volatile boolean failed;
-		volatile int size = 16;
-
-		IconState(String model) {
-			this.model = model;
 		}
 	}
 }

@@ -19,35 +19,53 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
 
 public final class HypixelApiClient {
-	private static final String WORKER_BASE = "https://api.vyriv.dev";
+	private static final String WORKER_BASE = BetterPvApiEndpoint.base().toString();
 	private static final URI MOJANG_PROFILE = URI.create("https://api.mojang.com/users/profiles/minecraft/");
 	private static final URI MOJANG_SESSION = URI.create("https://sessionserver.mojang.com/session/minecraft/profile/");
 	private static final Duration TIMEOUT = Duration.ofSeconds(12);
+	// The API's ten-second upstream budget excludes authentication, SQL and downstream delivery.
+	private static final Duration PROFILE_HEADERS_TIMEOUT = Duration.ofSeconds(14);
+	private static final Duration PROTECTED_GET_BUDGET = TIMEOUT.plusSeconds(10);
+	private static final Duration PROTECTED_GET_RETRY_WINDOW = TIMEOUT.plusSeconds(3);
+	static final int MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 	private static final Duration UUID_LOOKUP_TIMEOUT = Duration.ofSeconds(5);
 	// The server may try two Mojang endpoints before answering from an older entry.
 	private static final Duration SERVER_UUID_TIMEOUT = Duration.ofSeconds(8);
 	private static final long DISK_UUID_RECHECK_MS = TimeUnit.DAYS.toMillis(1);
 	private static final long SPACING_MS = 80L;
 
-	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+		.version(Boolean.getBoolean("betterpv.http11") ? HttpClient.Version.HTTP_1_1 : HttpClient.Version.HTTP_2).build();
 	private static final ConcurrentHashMap<String, JsonObject> PLAYER_CACHE = new ConcurrentHashMap<>();
 	private static final ConcurrentHashMap<String, Long> PLAYER_CACHED_AT = new ConcurrentHashMap<>();
+	private static final ConcurrentHashMap<String, Map<String, String>> SOCIAL_MEDIA_CACHE = new ConcurrentHashMap<>();
+	private static final ConcurrentHashMap<String, JsonObject> GUILD_CACHE = new ConcurrentHashMap<>();
 	private static final ConcurrentHashMap<String, CompletableFuture<Optional<JsonObject>>> PLAYER_IN_FLIGHT =
 		new ConcurrentHashMap<>();
-	private static final InFlightRequestRegistry<String, Optional<JsonObject>> PROFILE_IN_FLIGHT =
+	private record ProfileRequest(String uuid, BetterPvSessionAuth.RequestScope scope) {}
+	private static final InFlightRequestRegistry<ProfileRequest, ProfileResponse> PROFILE_IN_FLIGHT =
 		new InFlightRequestRegistry<>();
+	private static final InFlightRequestRegistry<NameRequest, UuidResolution> UUID_IN_FLIGHT = new InFlightRequestRegistry<>();
+	private record NameRequest(String name, BetterPvSessionAuth.RequestScope scope) {}
+	record ProfileResponse(Optional<JsonObject> payload, String failure) {}
+	record UuidResolution(Optional<UuidName> found, boolean unavailable) {}
 	/** Mojang names do not change during this client session often enough to justify repeat lookups. */
 	private static final ConcurrentHashMap<String, UuidName> UUID_NAME_CACHE = new ConcurrentHashMap<>();
 	/** Small pool so museum + election (and other GETs) can overlap while spacing starts. */
@@ -86,10 +104,6 @@ public final class HypixelApiClient {
 	private HypixelApiClient() {
 	}
 
-	public static boolean canFetch() {
-		return true;
-	}
-
 	private enum LookupStatus { FOUND, MISSING, FAILED }
 
 	private record NameLookup(LookupStatus status, UuidName found, String source, long ageSeconds, long ms, String detail) {
@@ -113,45 +127,48 @@ public final class HypixelApiClient {
 		}
 	}
 
-	public static CompletableFuture<Optional<UuidName>> resolveUuid(String name) {
+	static CompletableFuture<UuidResolution> lookupUuid(String name, BetterPvSessionAuth.RequestScope scope) {
 		String cleaned = name == null ? "" : name.trim();
 		if (cleaned.isBlank()) {
-			return CompletableFuture.completedFuture(Optional.empty());
+			return CompletableFuture.completedFuture(new UuidResolution(Optional.empty(), false));
 		}
 		long startedNanos = System.nanoTime();
 		UuidName cached = UUID_NAME_CACHE.get(cleaned.toLowerCase(Locale.ROOT));
 		if (cached != null) {
 			logUuid(cleaned, "memory", startedNanos, "");
-			return CompletableFuture.completedFuture(Optional.of(cached));
+			return CompletableFuture.completedFuture(new UuidResolution(Optional.of(cached), false));
 		}
-		return CompletableFuture.supplyAsync(() -> NameUuidStore.get(cleaned), EXECUTOR).thenCompose(stored -> {
+		return UUID_IN_FLIGHT.share(new NameRequest(cleaned.toLowerCase(Locale.ROOT), scope), "uuid", () ->
+			CompletableFuture.supplyAsync(() -> NameUuidStore.get(cleaned), EXECUTOR).thenCompose(stored -> {
 			if (stored != null) {
 				logUuid(cleaned, "disk", startedNanos, " savedAgo=" + (System.currentTimeMillis() - stored.savedAtMs()) / 60_000L + "min");
 				rememberUuid(stored.value(), -1L);
 				if (System.currentTimeMillis() - stored.savedAtMs() > DISK_UUID_RECHECK_MS) {
 					recheckDiskUuid(cleaned, stored.value());
 				}
-				return CompletableFuture.completedFuture(Optional.of(stored.value()));
+				return CompletableFuture.completedFuture(new UuidResolution(Optional.of(stored.value()), false));
 			}
-			return raceUuidLookups(cleaned, startedNanos);
-		});
+			return raceUuidLookups(cleaned, startedNanos, scope);
+		})).future();
 	}
 
 	// Shared server cache and Mojang race; Mojang is the authority, the server
 	// entry wins only when fresh, and an older server entry is used only when
 	// Mojang can't answer.
-	private static CompletableFuture<Optional<UuidName>> raceUuidLookups(String cleaned, long startedNanos) {
+	private static CompletableFuture<UuidResolution> raceUuidLookups(String cleaned, long startedNanos, BetterPvSessionAuth.RequestScope scope) {
 		CompletableFuture<NameLookup> server = CompletableFuture
-			.supplyAsync(() -> lookupServerUuid(cleaned, false), EXECUTOR)
+			.supplyAsync(() -> lookupServerUuid(cleaned, false, scope), EXECUTOR)
 			.exceptionally(error -> NameLookup.failed(-1L, "error"));
 		CompletableFuture<NameLookup> mojang = CompletableFuture
 			.supplyAsync(() -> lookupMojangUuid(cleaned), EXECUTOR)
 			.exceptionally(error -> NameLookup.failed(-1L, "error"));
-		CompletableFuture<Optional<UuidName>> result = new CompletableFuture<>();
+		CompletableFuture<UuidResolution> result = new CompletableFuture<>();
 		Runnable decide = () -> decideUuid(cleaned, startedNanos, server, mojang, result);
 		server.thenRun(decide);
 		mojang.thenRun(decide);
-		CompletableFuture.allOf(server, mojang).thenRun(() -> reconcileUuid(cleaned, server.join(), mojang.join()));
+		CompletableFuture.allOf(server, mojang).thenRun(() -> {
+			if (BetterPvSessionAuth.isCurrent(scope)) reconcileUuid(cleaned, server.join(), mojang.join());
+		});
 		return result;
 	}
 
@@ -160,7 +177,7 @@ public final class HypixelApiClient {
 		long startedNanos,
 		CompletableFuture<NameLookup> serverFut,
 		CompletableFuture<NameLookup> mojangFut,
-		CompletableFuture<Optional<UuidName>> result
+		CompletableFuture<UuidResolution> result
 	) {
 		synchronized (result) {
 			if (result.isDone()) {
@@ -173,7 +190,7 @@ public final class HypixelApiClient {
 			if (server != null && server.foundFor(cleaned) && !server.serverStale()) {
 				rememberUuid(server.found(), System.currentTimeMillis() - server.ageSeconds() * 1000L);
 				logUuid(cleaned, "mojang".equals(server.source()) ? "mojang via=server" : "server-cache", startedNanos, detail);
-				result.complete(Optional.of(server.found()));
+				result.complete(new UuidResolution(Optional.of(server.found()), false));
 				return;
 			}
 			if (mojang == null) {
@@ -182,12 +199,12 @@ public final class HypixelApiClient {
 			if (mojang.status() == LookupStatus.FOUND) {
 				rememberUuid(mojang.found(), System.currentTimeMillis());
 				logUuid(cleaned, "mojang", startedNanos, detail);
-				result.complete(Optional.of(mojang.found()));
+				result.complete(new UuidResolution(Optional.of(mojang.found()), false));
 				return;
 			}
 			if (mojang.status() == LookupStatus.MISSING) {
 				logUuid(cleaned, "not-found", startedNanos, detail);
-				result.complete(Optional.empty());
+				result.complete(new UuidResolution(Optional.empty(), false));
 				return;
 			}
 			if (server == null) {
@@ -196,11 +213,11 @@ public final class HypixelApiClient {
 			if (server.foundFor(cleaned)) {
 				// Not remembered: a fallback must not be extended into the caches.
 				logUuid(cleaned, "stale-fallback", startedNanos, detail + " age=" + server.ageSeconds() + "s");
-				result.complete(Optional.of(server.found()));
+				result.complete(new UuidResolution(Optional.of(server.found()), false));
 				return;
 			}
 			logUuid(cleaned, "unavailable", startedNanos, detail);
-			result.complete(Optional.empty());
+			result.complete(new UuidResolution(Optional.empty(), true));
 		}
 	}
 
@@ -299,16 +316,16 @@ public final class HypixelApiClient {
 	}
 
 	private static NameLookup lookupServerUuid(String cleaned, boolean refresh) {
+		return lookupServerUuid(cleaned, refresh, BetterPvSessionAuth.requestScope());
+	}
+
+	private static NameLookup lookupServerUuid(String cleaned, boolean refresh, BetterPvSessionAuth.RequestScope scope) {
 		long startedNanos = System.nanoTime();
 		try {
-			String url = WORKER_BASE + "/hypixel/uuid/" + URLEncoder.encode(cleaned, StandardCharsets.UTF_8)
+			String url = WORKER_BASE + uuidLookupPath(cleaned)
 				+ (refresh ? "?refresh=1" : "");
 			URI uri = URI.create(url);
-			HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(SERVER_UUID_TIMEOUT).GET();
-			if (!BetterPvSessionAuth.applyAuthHeaders(builder, uri)) {
-				return NameLookup.failed((System.nanoTime() - startedNanos) / 1_000_000L, "auth");
-			}
-			HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+			HttpResponse<String> response = ProtectedGet.send(uri, SERVER_UUID_TIMEOUT, scope, !refresh);
 			long ms = (System.nanoTime() - startedNanos) / 1_000_000L;
 			if (response.statusCode() == 404) {
 				return new NameLookup(LookupStatus.MISSING, null, null, 0L, ms, null);
@@ -376,24 +393,32 @@ public final class HypixelApiClient {
 		}, EXECUTOR);
 	}
 
-	public static CompletableFuture<Optional<JsonObject>> skyblockProfiles(UUID uuid) {
-		return skyblockProfiles(uuid, UUID.randomUUID().toString());
+	static String uuidLookupPath(String player) {
+		return "/hypixel/uuid/" + URLEncoder.encode(player, StandardCharsets.UTF_8);
 	}
 
-	public static CompletableFuture<Optional<JsonObject>> skyblockProfiles(UUID uuid, String correlationId) {
+	static String profilePath(String undashedUuid) {
+		return "/hypixel/skyblock/profiles/" + undashedUuid;
+	}
+
+	static Optional<String> reportAuthFailure(BetterPvSessionAuth.RequestScope scope, String path, long startedNanos) {
+		return BetterPvSessionAuth.reportFailure(scope, URI.create(WORKER_BASE + path), startedNanos, false);
+	}
+
+	static CompletableFuture<ProfileResponse> loadSkyblockProfiles(UUID uuid, String correlationId, BetterPvSessionAuth.RequestScope scope) {
 		String id = undashed(uuid);
 		String correlation = validCorrelationId(correlationId);
 		long queuedNanos = System.nanoTime();
-		InFlightRequestRegistry.Shared<Optional<JsonObject>> shared = PROFILE_IN_FLIGHT.share(
-			id,
+		InFlightRequestRegistry.Shared<ProfileResponse> shared = PROFILE_IN_FLIGHT.share(
+			new ProfileRequest(id, scope),
 			correlation,
 			() -> CompletableFuture.supplyAsync(() -> {
 				long taskStartedNanos = System.nanoTime();
-				return fetchVyrivApi(
-				WORKER_BASE + "/hypixel/skyblock/profiles/" + id,
-				"skyblock/profiles",
-				new RequestTiming(correlation, queuedNanos, taskStartedNanos)
-				);
+				waitForSlot();
+				ProfileFailure problem = new ProfileFailure();
+				Optional<JsonObject> body = getJson(WORKER_BASE + profilePath(id), true, true,
+					new RequestTiming(correlation, queuedNanos, taskStartedNanos, 1, problem), true, scope, null);
+				return new ProfileResponse(body, problem.message);
 			}, EXECUTOR)
 		);
 		if (shared.reused()) {
@@ -510,13 +535,47 @@ public final class HypixelApiClient {
 
 	public static CompletableFuture<Optional<JsonObject>> guild(UUID uuid) {
 		String id = undashed(uuid);
+		JsonObject cached = GUILD_CACHE.get(id);
+		if (cached != null) return CompletableFuture.completedFuture(Optional.of(cached));
 		return CompletableFuture.supplyAsync(
-			() -> fetchVyrivApi(
-				WORKER_BASE + "/hypixel/guild/" + id,
-				"guild"
-			),
+			() -> {
+				Optional<JsonObject> result = fetchVyrivApi(WORKER_BASE + "/hypixel/guild/" + id, "guild");
+				result.ifPresent(value -> GUILD_CACHE.put(id, value));
+				return result;
+			},
 			EXECUTOR
 		);
+	}
+
+	/** Loaded only on click; uses the authenticated player route without the automatic player cache. */
+	public static CompletableFuture<Optional<Map<String, String>>> socialMedia(UUID uuid) {
+		String id = undashed(uuid);
+		Map<String, String> cached = SOCIAL_MEDIA_CACHE.get(id);
+		if (cached != null) return CompletableFuture.completedFuture(Optional.of(cached));
+		return CompletableFuture.supplyAsync(() -> {
+			Optional<JsonObject> root = fetchVyrivApi(WORKER_BASE + "/hypixel/player/" + id, "social-media");
+			if (root.isEmpty()) return Optional.<Map<String, String>>empty();
+			Map<String, String> stable = parseSocialMedia(root.get());
+			SOCIAL_MEDIA_CACHE.put(id, stable);
+			return Optional.of(stable);
+		}, EXECUTOR);
+	}
+
+	static Map<String, String> parseSocialMedia(JsonObject root) {
+		JsonObject player = root.has("player") && root.get("player").isJsonObject()
+			? root.getAsJsonObject("player") : root;
+		JsonObject social = player.has("socialMedia") && player.get("socialMedia").isJsonObject()
+			? player.getAsJsonObject("socialMedia") : null;
+		JsonObject links = social != null && social.has("links") && social.get("links").isJsonObject()
+			? social.getAsJsonObject("links") : null;
+		Map<String, String> result = new LinkedHashMap<>();
+		if (links != null) links.entrySet().forEach(entry -> {
+			if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isString()) {
+				String value = entry.getValue().getAsString().trim();
+				if (!value.isBlank()) result.put(entry.getKey(), value);
+			}
+		});
+		return Collections.unmodifiableMap(result);
 	}
 
 	public static CompletableFuture<Optional<JsonObject>> skyblockElection() {
@@ -585,72 +644,113 @@ public final class HypixelApiClient {
 		return getJson(url, true, true, new RequestTiming(UUID.randomUUID().toString(), now, now));
 	}
 
-	// A streamed MISS is cut mid-body when the upstream read fails, so a broken
-	// transfer is retried once (usually a cache HIT by then).
-	private static Optional<JsonObject> getJson(String url, boolean allowReauth, boolean allowStreamRetry) {
-		long now = System.nanoTime();
-		return getJson(url, allowReauth, allowStreamRetry, new RequestTiming(UUID.randomUUID().toString(), now, now));
-	}
-
 	private static Optional<JsonObject> getJson(
 		String url,
 		boolean allowReauth,
 		boolean allowStreamRetry,
 		RequestTiming timing
 	) {
+		boolean needsProxyAuth = url.startsWith(WORKER_BASE) && url.contains("/hypixel/");
+		var scope = needsProxyAuth ? BetterPvSessionAuth.requestScope() : null;
+		return getJson(url, allowReauth, allowStreamRetry, timing, needsProxyAuth, scope, null);
+	}
+
+	private static Optional<JsonObject> getJson(String url, boolean allowReauth, boolean allowTransportRetry,
+		RequestTiming timing, boolean needsProxyAuth, BetterPvSessionAuth.RequestScope scope, ProtectedGet.Budget budget) {
 		try {
+			boolean retry = budget != null;
+			if (retry && !budget.canRetryAfter(0L)) return Optional.empty();
+			long rateLimit = needsProxyAuth ? BetterPvSessionAuth.resourceRateLimitMillis(scope) : 0L;
+			if (rateLimit > 0L) {
+				if (timing.problem() != null) timing.problem().message = ProtectedGet.rateLimitMessage(rateLimit);
+				return Optional.empty();
+			}
 			URI uri = URI.create(url);
-			HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET();
-			boolean needsProxyAuth = url != null && url.startsWith(WORKER_BASE) && url.contains("/hypixel/");
-			if (needsProxyAuth && !BetterPvSessionAuth.applyAuthHeaders(builder, uri)) {
+			boolean profile = uri.getPath().startsWith("/hypixel/skyblock/profiles/");
+			Duration headerTimeout = profile ? PROFILE_HEADERS_TIMEOUT : TIMEOUT;
+			HttpRequest.Builder builder = HttpRequest.newBuilder(uri).GET();
+			if (needsProxyAuth && !BetterPvSessionAuth.applyAuthHeaders(builder, uri, scope, budget, timing.correlationId())) {
 				BetterPV.LOGGER.warn(
 					"Hypixel GET {} skipped: {}",
 					url,
-					BetterPvSessionAuth.userFacingFailure().orElse("missing BetterPV credentials")
+					BetterPvSessionAuth.reportFailure(scope, uri, timing.taskStartedNanos(), true).orElse("missing BetterPV credentials")
 				);
-				BetterPvSessionAuth.notifyPlayerIfNeeded();
 				return Optional.empty();
 			}
 			if (needsProxyAuth) {
 				builder.header("Accept-Encoding", "gzip");
-				builder.setHeader("X-BetterPV-Correlation-ID", timing.correlationId());
+				ProtectedGetTrace.configure(builder);
+			}
+			if (retry && !budget.canRetryAfter(0L)) return Optional.empty();
+			builder.timeout(retry ? budget.attemptTimeout(headerTimeout) : headerTimeout);
+			if (needsProxyAuth && !retry) {
+				budget = new ProtectedGet.Budget(PROTECTED_GET_BUDGET, PROTECTED_GET_RETRY_WINDOW, System::nanoTime);
 			}
 			long startedNanos = System.nanoTime();
-			HttpResponse<InputStream> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+			HttpRequest request = builder.build();
+			HttpResponse<InputStream> response;
+			try {
+				response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
+			} catch (IOException exception) {
+				if (needsProxyAuth) ProtectedGetTrace.failure(request, timing.attempt(), startedNanos, "awaiting_headers", exception);
+				if (allowTransportRetry && budget != null && ProtectedGet.retryableTransport(exception)
+					&& budget.waitForRetry(scope, 0L)) {
+					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
+				}
+				throw exception;
+			}
 			long headersNanos = System.nanoTime();
 			boolean streamed = "1".equals(response.headers().firstValue("x-hypixel-stream").orElse(""));
 			byte[] bytes;
 			BodyReadTiming bodyRead = new BodyReadTiming(response.body(), headersNanos);
 			try (bodyRead) {
-				bytes = bodyRead.readAllBytes();
+				bytes = budget == null ? readResponseBytes(bodyRead, MAX_RESPONSE_BYTES)
+					: BodyDeadline.readAllBytes(bodyRead, budget.remainingNanos(retry));
 			} catch (IOException exception) {
+				if (needsProxyAuth) ProtectedGetTrace.failure(request, timing.attempt(), startedNanos, "reading_body", exception);
 				logTiming(url, response, bodyRead.bytesRead(), timing, startedNanos, headersNanos, System.nanoTime(), 0L, 0L, bodyRead);
-				if (streamed && allowStreamRetry) {
-					BetterPV.LOGGER.warn("Hypixel GET {} stream broke ({}), retrying once", url, exception.toString());
-					return getJson(url, allowReauth, false, RequestTiming.retry(timing.correlationId()));
+				if (needsProxyAuth && response.statusCode() == 426) {
+					BetterPvSessionAuth.handleResourceFailure(scope, response, "",
+						TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
+					return Optional.empty();
+				}
+				if ((streamed || profile && response.statusCode() == 200) && allowTransportRetry && budget != null
+					&& ProtectedGet.retryableTransport(exception) && budget.waitForRetry(scope, 0L)) {
+					BetterPV.LOGGER.warn("Hypixel GET {} body interrupted, retrying once", url);
+					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
 				throw exception;
 			}
 			long bodyNanos = System.nanoTime();
+			if (needsProxyAuth && !BetterPvSessionAuth.isCurrent(scope)) return Optional.empty();
 			if (response.statusCode() == 401 && needsProxyAuth) {
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
-				BetterPvSessionAuth.handleUnauthorized(
-					response.request(),
-					new String(bytes, StandardCharsets.UTF_8),
-					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos)
-				);
-				if (allowReauth) {
-					return getJson(url, false, allowStreamRetry, RequestTiming.retry(timing.correlationId()));
+				String responseBody = new String(bytes, StandardCharsets.UTF_8);
+				boolean recoverable = ProtectedGet.recoverUnauthorized(scope, response, responseBody,
+					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
+				if (allowReauth && recoverable && budget.canRetryAfter(0L)) {
+					return getJson(url, false, allowTransportRetry, timing.retry(), needsProxyAuth, scope, budget);
 				}
 				BetterPV.LOGGER.warn("Hypixel GET {} unauthorized after re-auth", url);
 				return Optional.empty();
 			}
-			if (response.statusCode() == 503 && needsProxyAuth) {
+			if (needsProxyAuth && ProtectedGet.isTransient(response.statusCode())) {
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
-				BetterPV.LOGGER.warn("Hypixel GET {} session auth unavailable (503)", url);
+				long retryAfter = ProtectedGet.retryAfterMillis(response);
+				if (allowTransportRetry && !ProtectedGet.localRateLimit(response) && budget.waitForRetry(scope, retryAfter)) {
+					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
+				}
+				BetterPvSessionAuth.handleResourceFailure(scope, response, new String(bytes, StandardCharsets.UTF_8),
+					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
+				if (timing.problem() != null) timing.problem().message = response.statusCode() == 429
+					? ProtectedGet.rateLimitMessage(retryAfter) : "Profile service unavailable (HTTP " + response.statusCode() + ")";
 				return Optional.empty();
 			}
 			if (response.statusCode() < 200 || response.statusCode() >= 300 || bytes.length == 0) {
+				if (needsProxyAuth && (response.statusCode() == 403 || response.statusCode() == 426)) {
+					BetterPvSessionAuth.handleResourceFailure(scope, response, new String(bytes, StandardCharsets.UTF_8),
+						TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
+				}
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
 				BetterPV.LOGGER.warn("Hypixel GET {} failed status={}", url, response.statusCode());
 				return Optional.empty();
@@ -665,7 +765,7 @@ public final class HypixelApiClient {
 					body = new GZIPInputStream(body, 64 * 1024);
 					gzipNanos = System.nanoTime() - gzipStartedNanos;
 				}
-				TimedInputStream timedBody = new TimedInputStream(body);
+				TimedInputStream timedBody = new TimedInputStream(body, MAX_RESPONSE_BYTES);
 				try (Reader reader = new InputStreamReader(timedBody, StandardCharsets.UTF_8)) {
 					element = JsonParser.parseReader(reader);
 				}
@@ -675,9 +775,11 @@ public final class HypixelApiClient {
 			} catch (IOException | JsonParseException exception) {
 				long parseNanos = System.nanoTime() - parseStartedNanos;
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, gzipNanos, Math.max(0L, parseNanos - gzipNanos), bodyRead);
-				if (streamed && allowStreamRetry) {
+				if (exception.getCause() instanceof ResponseTooLarge tooLarge) throw tooLarge;
+				if (!(exception instanceof ResponseTooLarge) && (streamed || profile && exception instanceof IOException) && allowTransportRetry
+					&& budget != null && budget.waitForRetry(scope, 0L)) {
 					BetterPV.LOGGER.warn("Hypixel GET {} stream incomplete ({}), retrying once", url, exception.toString());
-					return getJson(url, allowReauth, false, RequestTiming.retry(timing.correlationId()));
+					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
 				throw exception;
 			}
@@ -690,13 +792,63 @@ public final class HypixelApiClient {
 			if (root.has("success") && root.get("success").isJsonPrimitive() && !root.get("success").getAsBoolean()) {
 				return Optional.empty();
 			}
-			return Optional.of(root);
+			if (needsProxyAuth) BetterPvSessionAuth.handleResourceSuccess(scope, response.request(), startedNanos);
+			return !needsProxyAuth || BetterPvSessionAuth.isCurrent(scope) ? Optional.of(root) : Optional.empty();
 		} catch (IOException | InterruptedException exception) {
 			BetterPV.LOGGER.warn("Hypixel GET {} failed", url, exception);
+			if (timing.problem() != null) timing.problem().message = exception instanceof java.net.http.HttpTimeoutException
+				? "Profile request timed out" : exception instanceof ResponseTooLarge
+					? "Profile response exceeded the size limit" : "Profile response was interrupted";
 			if (exception instanceof InterruptedException) {
 				Thread.currentThread().interrupt();
 			}
 			return Optional.empty();
+		}
+	}
+
+	static byte[] readResponseBytes(InputStream body, int limit) throws IOException {
+		byte[] bytes = body.readNBytes(limit + 1);
+		if (bytes.length > limit) throw new ResponseTooLarge();
+		return bytes;
+	}
+
+	static final class ResponseTooLarge extends IOException {
+		ResponseTooLarge() { super("Response exceeds its size limit"); }
+	}
+
+	private static final class BodyDeadline {
+		private static final ScheduledThreadPoolExecutor EXECUTOR = new ScheduledThreadPoolExecutor(1, task -> {
+			Thread thread = new Thread(task, "BetterPV-ProtectedGetDeadline");
+			thread.setDaemon(true);
+			return thread;
+		});
+
+		static {
+			EXECUTOR.setRemoveOnCancelPolicy(true);
+		}
+
+		static byte[] readAllBytes(InputStream body, long remainingNanos) throws IOException {
+			var expired = new java.util.concurrent.atomic.AtomicBoolean();
+			ScheduledFuture<?> timeout = EXECUTOR.schedule(() -> {
+				expired.set(true);
+				try {
+					body.close();
+				} catch (IOException ignored) {
+					// The reader handles the interrupted transfer.
+				}
+			}, remainingNanos, TimeUnit.NANOSECONDS);
+			try {
+				byte[] bytes = readResponseBytes(body, MAX_RESPONSE_BYTES);
+				if (expired.get()) throw new java.net.http.HttpTimeoutException("Response body deadline exceeded");
+				return bytes;
+			} catch (IOException interrupted) {
+				if (expired.get() && !(interrupted instanceof java.net.http.HttpTimeoutException)) {
+					throw new java.net.http.HttpTimeoutException("Response body deadline exceeded");
+				}
+				throw interrupted;
+			} finally {
+				timeout.cancel(false);
+			}
 		}
 	}
 
@@ -715,8 +867,9 @@ public final class HypixelApiClient {
 		long completedNanos = System.nanoTime();
 		String path = url.startsWith(WORKER_BASE) ? url.substring(WORKER_BASE.length()) : url;
 		BetterPV.LOGGER.info(
-			"[PV timing] event=http_complete correlation_id={} path={} queue_ms={} admission_ms={} headers_ms={} body_ms={} first_body_byte_ms={} max_read_wait_ms={} read_calls={} http_version={} content_length={} transfer_encoding={} gzip_ms={} json_ms={} total_ms={} stream={} status={} bytes={} encoding={} cache={} server=[{}] upstream=[bytes={} enc={} prevAge={} {}] arrival=[{}]",
+			"[PV timing] event=http_complete correlation_id={} server_request_id={} path={} queue_ms={} admission_ms={} headers_ms={} body_ms={} first_body_byte_ms={} max_read_wait_ms={} read_calls={} http_version={} content_length={} transfer_encoding={} gzip_ms={} json_ms={} total_ms={} stream={} status={} bytes={} encoding={} cache={} server=[{}] upstream=[bytes={} enc={} prevAge={} {}] arrival=[{}]",
 			timing.correlationId(),
+			ProtectedGet.serverRequestId(response),
 			path,
 			millis(timing.taskStartedNanos() - timing.queuedNanos()),
 			millis(startedNanos - timing.taskStartedNanos()),
@@ -756,10 +909,18 @@ public final class HypixelApiClient {
 		return UUID.randomUUID().toString();
 	}
 
-	private record RequestTiming(String correlationId, long queuedNanos, long taskStartedNanos) {
-		private static RequestTiming retry(String correlationId) {
+	private static final class ProfileFailure {
+		private String message = "Profiles request failed";
+	}
+
+	private record RequestTiming(String correlationId, long queuedNanos, long taskStartedNanos, int attempt, ProfileFailure problem) {
+		private RequestTiming(String correlationId, long queuedNanos, long taskStartedNanos) {
+			this(correlationId, queuedNanos, taskStartedNanos, 1, null);
+		}
+
+		private RequestTiming retry() {
 			long now = System.nanoTime();
-			return new RequestTiming(correlationId, now, now);
+			return new RequestTiming(correlationId, now, now, attempt + 1, problem);
 		}
 	}
 
@@ -836,19 +997,23 @@ public final class HypixelApiClient {
 		}
 	}
 
-	private static final class TimedInputStream extends InputStream {
+	static final class TimedInputStream extends InputStream {
 		private final InputStream delegate;
 		private long readNanos;
+		private int remaining;
 
-		private TimedInputStream(InputStream delegate) {
+		TimedInputStream(InputStream delegate, int limit) {
 			this.delegate = delegate;
+			this.remaining = limit;
 		}
 
 		@Override
 		public int read() throws IOException {
 			long started = System.nanoTime();
 			try {
-				return this.delegate.read();
+				int value = this.delegate.read();
+				if (value >= 0) account(1);
+				return value;
 			} finally {
 				this.readNanos += System.nanoTime() - started;
 			}
@@ -858,10 +1023,17 @@ public final class HypixelApiClient {
 		public int read(byte[] bytes, int offset, int length) throws IOException {
 			long started = System.nanoTime();
 			try {
-				return this.delegate.read(bytes, offset, length);
+				int read = this.delegate.read(bytes, offset, Math.min(length, remaining + 1));
+				if (read > 0) account(read);
+				return read;
 			} finally {
 				this.readNanos += System.nanoTime() - started;
 			}
+		}
+
+		private void account(int read) throws ResponseTooLarge {
+			if (read > remaining) throw new ResponseTooLarge();
+			remaining -= read;
 		}
 
 		@Override
@@ -930,329 +1102,9 @@ public final class HypixelApiClient {
 	}
 
 
-	private static final Duration NAME_HISTORY_TIMEOUT = Duration.ofSeconds(8);
-	private static final String BROWSER_UA =
-		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-	/**
-	 * Public username history (oldest to newest).
-	 * Parallel Laby + Crafty; Ashcon only if both miss.
-	 */
-	public static CompletableFuture<Optional<com.google.gson.JsonArray>> usernameHistory(UUID uuid) {
-		String id = undashed(uuid);
-		String dashed = uuid == null ? "" : uuid.toString();
-		String labyId = dashed.isBlank() ? id : dashed;
-		CompletableFuture<Optional<com.google.gson.JsonArray>> laby =
-			CompletableFuture.supplyAsync(() -> fetchLabyNameHistory(labyId), EXECUTOR)
-				.exceptionally(error -> {
-					BetterPV.LOGGER.warn("Laby name history future failed for {}", labyId, error);
-					return Optional.empty();
-				});
-		CompletableFuture<Optional<com.google.gson.JsonArray>> crafty =
-			CompletableFuture.supplyAsync(() -> fetchCraftyNameHistory(labyId), EXECUTOR)
-				.exceptionally(error -> {
-					BetterPV.LOGGER.warn("Crafty name history future failed for {}", labyId, error);
-					return Optional.empty();
-				});
-		return CompletableFuture.allOf(laby, crafty).thenApply(ignored -> {
-			com.google.gson.JsonArray merged = new com.google.gson.JsonArray();
-			mergeNameHistory(merged, laby.join());
-			mergeNameHistory(merged, crafty.join());
-			if (merged.size() == 0) {
-				mergeNameHistory(merged, fetchAshconNameHistory(id));
-			}
-			if (merged.size() == 0) {
-				return Optional.empty();
-			}
-			com.google.gson.JsonArray cleaned = collapseConsecutiveNameDupes(sortNameHistoryOldestFirst(merged));
-			BetterPV.LOGGER.info("Username history for {}: {} name(s)", id, cleaned.size());
-			return Optional.of(cleaned);
-		});
-	}
-
-	private static Optional<com.google.gson.JsonArray> fetchLabyNameHistory(String uuidPath) {
-		if (uuidPath == null || uuidPath.isBlank()) {
-			return Optional.empty();
-		}
-		try {
-			URI uri = URI.create("https://laby.net/api/v3/user/" + uuidPath + "/names");
-			HttpRequest request = HttpRequest.newBuilder(uri)
-				.timeout(NAME_HISTORY_TIMEOUT)
-				.header("User-Agent", BROWSER_UA)
-				.header("Accept", "application/json")
-				.GET()
-				.build();
-			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-			if (response.statusCode() < 200 || response.statusCode() >= 300
-				|| response.body() == null || response.body().isBlank()) {
-				return Optional.empty();
-			}
-			JsonElement element = JsonParser.parseString(response.body());
-			if (element.isJsonArray()) {
-				return Optional.of(normalizeNameHistoryArray(element.getAsJsonArray()));
-			}
-			if (element.isJsonObject()) {
-				JsonObject root = element.getAsJsonObject();
-				if (root.has("username_history") && root.get("username_history").isJsonArray()) {
-					return Optional.of(normalizeNameHistoryArray(root.getAsJsonArray("username_history")));
-				}
-				if (root.has("name_history") && root.get("name_history").isJsonArray()) {
-					return Optional.of(normalizeNameHistoryArray(root.getAsJsonArray("name_history")));
-				}
-			}
-			return Optional.empty();
-		} catch (IOException | InterruptedException exception) {
-			BetterPV.LOGGER.warn("Laby name history failed for {}", uuidPath, exception);
-			if (exception instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			return Optional.empty();
-		} catch (RuntimeException exception) {
-			if (!SoftDataFailure.isSoft(exception)) {
-				throw exception;
-			}
-			BetterPV.LOGGER.warn("Laby name history parse failed for {}", uuidPath, exception);
-			return Optional.empty();
-		}
-	}
-
-	private static Optional<com.google.gson.JsonArray> fetchCraftyNameHistory(String uuidPath) {
-		if (uuidPath == null || uuidPath.isBlank()) {
-			return Optional.empty();
-		}
-		try {
-			URI uri = URI.create("https://api.crafty.gg/api/v2/players/" + uuidPath);
-			HttpRequest request = HttpRequest.newBuilder(uri)
-				.timeout(NAME_HISTORY_TIMEOUT)
-				.header("User-Agent", BROWSER_UA)
-				.header("Accept", "application/json")
-				.GET()
-				.build();
-			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-			if (response.statusCode() < 200 || response.statusCode() >= 300
-				|| response.body() == null || response.body().isBlank()
-				|| response.body().trim().startsWith("<")) {
-				return Optional.empty();
-			}
-			JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
-			JsonObject data = root.has("data") && root.get("data").isJsonObject()
-				? root.getAsJsonObject("data") : root;
-			if (!data.has("usernames") || !data.get("usernames").isJsonArray()) {
-				return Optional.empty();
-			}
-			com.google.gson.JsonArray raw = data.getAsJsonArray("usernames");
-			com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-			for (JsonElement el : raw) {
-				if (el == null || !el.isJsonObject()) {
-					continue;
-				}
-				JsonObject obj = el.getAsJsonObject();
-				if (obj.has("hidden") && obj.get("hidden").isJsonPrimitive() && obj.get("hidden").getAsBoolean()) {
-					continue;
-				}
-				String name = obj.has("username") && obj.get("username").isJsonPrimitive()
-					? obj.get("username").getAsString() : "";
-				if (name == null || name.isBlank()) {
-					continue;
-				}
-				JsonObject normalized = new JsonObject();
-				normalized.addProperty("username", name);
-				if (obj.has("changed_at") && !obj.get("changed_at").isJsonNull()
-					&& obj.get("changed_at").isJsonPrimitive()) {
-					normalized.addProperty("changed_at", obj.get("changed_at").getAsString());
-				}
-				out.add(normalized);
-			}
-			return out.size() == 0 ? Optional.empty() : Optional.of(out);
-		} catch (IOException | InterruptedException exception) {
-			BetterPV.LOGGER.warn("Crafty name history failed for {}", uuidPath, exception);
-			if (exception instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			return Optional.empty();
-		} catch (RuntimeException exception) {
-			if (!SoftDataFailure.isSoft(exception)) {
-				throw exception;
-			}
-			BetterPV.LOGGER.warn("Crafty name history parse failed for {}", uuidPath, exception);
-			return Optional.empty();
-		}
-	}
-
-	private static void mergeNameHistory(com.google.gson.JsonArray into, Optional<com.google.gson.JsonArray> source) {
-		if (into == null || source == null || source.isEmpty()) {
-			return;
-		}
-		java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-		for (JsonElement el : into) {
-			if (el != null && el.isJsonObject()) {
-				String key = nameHistoryKey(el.getAsJsonObject());
-				if (!key.isBlank()) {
-					seen.add(key);
-				}
-			}
-		}
-		for (JsonElement el : source.get()) {
-			if (el == null || !el.isJsonObject()) {
-				continue;
-			}
-			JsonObject obj = el.getAsJsonObject();
-			String key = nameHistoryKey(obj);
-			if (key.isBlank() || seen.contains(key)) {
-				continue;
-			}
-			seen.add(key);
-			into.add(obj);
-		}
-	}
-
-	private static String nameHistoryKey(JsonObject obj) {
-		if (obj == null) {
-			return "";
-		}
-		String name = "";
-		if (obj.has("username") && obj.get("username").isJsonPrimitive()) {
-			name = obj.get("username").getAsString();
-		}
-		if (name == null || name.isBlank()) {
-			return "";
-		}
-		String changed = "";
-		if (obj.has("changed_at") && obj.get("changed_at").isJsonPrimitive()) {
-			changed = obj.get("changed_at").getAsString();
-		}
-		String day = "";
-		if (changed != null && changed.length() >= 10) {
-			day = changed.substring(0, 10);
-		}
-		return name.toLowerCase(Locale.ROOT) + "|" + day;
-	}
-
-	private static com.google.gson.JsonArray sortNameHistoryOldestFirst(com.google.gson.JsonArray raw) {
-		java.util.ArrayList<JsonObject> list = new java.util.ArrayList<>();
-		for (JsonElement el : raw) {
-			if (el != null && el.isJsonObject()) {
-				list.add(el.getAsJsonObject());
-			}
-		}
-		list.sort((a, b) -> {
-			String ca = a.has("changed_at") && a.get("changed_at").isJsonPrimitive()
-				? a.get("changed_at").getAsString() : "";
-			String cb = b.has("changed_at") && b.get("changed_at").isJsonPrimitive()
-				? b.get("changed_at").getAsString() : "";
-			if (ca.isBlank() && cb.isBlank()) {
-				return 0;
-			}
-			if (ca.isBlank()) {
-				return -1;
-			}
-			if (cb.isBlank()) {
-				return 1;
-			}
-			return ca.compareTo(cb);
-		});
-		com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-		for (JsonObject obj : list) {
-			out.add(obj);
-		}
-		return out;
-	}
-
-	private static com.google.gson.JsonArray collapseConsecutiveNameDupes(com.google.gson.JsonArray sorted) {
-		com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-		String prev = null;
-		for (JsonElement el : sorted) {
-			if (el == null || !el.isJsonObject()) {
-				continue;
-			}
-			JsonObject obj = el.getAsJsonObject();
-			String name = obj.has("username") && obj.get("username").isJsonPrimitive()
-				? obj.get("username").getAsString() : "";
-			if (name == null || name.isBlank()) {
-				continue;
-			}
-			String key = name.toLowerCase(Locale.ROOT);
-			if (prev != null && prev.equals(key)) {
-				continue;
-			}
-			prev = key;
-			out.add(obj);
-		}
-		return out;
-	}
-
-	private static Optional<com.google.gson.JsonArray> fetchAshconNameHistory(String undashedUuid) {
-		try {
-			URI uri = URI.create("https://api.ashcon.app/mojang/v2/user/" + undashedUuid);
-			HttpRequest request = HttpRequest.newBuilder(uri)
-				.timeout(NAME_HISTORY_TIMEOUT)
-				.header("User-Agent", BROWSER_UA)
-				.header("Accept", "application/json")
-				.GET()
-				.build();
-			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-			if (response.statusCode() < 200 || response.statusCode() >= 300
-				|| response.body() == null || response.body().isBlank()) {
-				return Optional.empty();
-			}
-			JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
-			if (root.has("username_history") && root.get("username_history").isJsonArray()) {
-				return Optional.of(normalizeNameHistoryArray(root.getAsJsonArray("username_history")));
-			}
-			return Optional.empty();
-		} catch (IOException | InterruptedException exception) {
-			BetterPV.LOGGER.warn("Ashcon name history failed for {}", undashedUuid, exception);
-			if (exception instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			return Optional.empty();
-		} catch (RuntimeException exception) {
-			if (!SoftDataFailure.isSoft(exception)) {
-				throw exception;
-			}
-			BetterPV.LOGGER.warn("Ashcon name history parse failed for {}", undashedUuid, exception);
-			return Optional.empty();
-		}
-	}
-
-	private static com.google.gson.JsonArray normalizeNameHistoryArray(com.google.gson.JsonArray raw) {
-		com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-		if (raw == null) {
-			return out;
-		}
-		for (JsonElement el : raw) {
-			if (el == null || !el.isJsonObject()) {
-				continue;
-			}
-			JsonObject obj = el.getAsJsonObject();
-			String name = "";
-			if (obj.has("username") && obj.get("username").isJsonPrimitive()) {
-				name = obj.get("username").getAsString();
-			} else if (obj.has("name") && obj.get("name").isJsonPrimitive()) {
-				name = obj.get("name").getAsString();
-			}
-			if (name == null || name.isBlank()) {
-				continue;
-			}
-			String changed = "";
-			if (obj.has("changed_at") && obj.get("changed_at").isJsonPrimitive()
-				&& !obj.get("changed_at").isJsonNull()) {
-				try {
-					changed = obj.get("changed_at").getAsString();
-				} catch (IllegalStateException | ClassCastException | UnsupportedOperationException ignored) {
-					changed = "";
-				}
-			} else if (obj.has("changedAt") && obj.get("changedAt").isJsonPrimitive()) {
-				changed = obj.get("changedAt").getAsString();
-			}
-			JsonObject normalized = new JsonObject();
-			normalized.addProperty("username", name);
-			if (changed != null && !changed.isBlank()) {
-				normalized.addProperty("changed_at", changed);
-			}
-			out.add(normalized);
-		}
-		return out;
+	/** Public username history, ordered from oldest to newest. */
+	public static CompletableFuture<Optional<JsonArray>> usernameHistory(UUID uuid) {
+		return UsernameHistoryClient.load(uuid, HTTP, EXECUTOR);
 	}
 
 	public record UuidName(UUID uuid, String name) {

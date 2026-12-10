@@ -698,13 +698,14 @@ final class ProfileSelectorController {
 		UUID uuid = playerUuid;
 		JsonObject root = profilesRoot;
 		int generation = this.screen.bumpLoadGeneration();
-		ProfileFetcher.switchToProfile(name, uuid, root, nextProfileId, updated -> {
+		var view = this.screen.beginProfileLoad();
+		java.util.function.Consumer<ProfileFetcher.LoadedProfile> update = updated -> {
 			Minecraft client = Minecraft.getInstance();
 			if (client == null) {
 				return;
 			}
 			client.execute(() -> {
-				if (client.gui.screen() != this.screen || !this.screen.isLoadGeneration(generation)) {
+				if (client.gui.screen() != this.screen || !this.screen.isLoadGeneration(generation) || !view.isOpen()) {
 					return;
 				}
 				if (updated == null || !updated.ok()) {
@@ -712,13 +713,14 @@ final class ProfileSelectorController {
 				}
 				this.screen.applyLoadedProfile(updated);
 			});
-		}).whenComplete((loaded, error) -> {
+		};
+		ProfileFetcher.switchToProfile(name, uuid, root, profileId, nextProfileId, view, update).whenComplete((loaded, error) -> {
 			Minecraft client = Minecraft.getInstance();
 			if (client == null) {
 				return;
 			}
 			client.execute(() -> {
-				if (client.gui.screen() != this.screen || !this.screen.isLoadGeneration(generation)) {
+				if (client.gui.screen() != this.screen || !this.screen.isLoadGeneration(generation) || !view.isOpen()) {
 					return;
 				}
 				if (error != null || loaded == null || !loaded.ok()) {
@@ -729,10 +731,12 @@ final class ProfileSelectorController {
 						error
 					);
 					// Keep prior Home visible; do not force loading-egg for a failed switch.
+					ProfileFetcher.resumeView(view, this.screen.appliedProfile(), update);
 					return;
 				}
 				this.screen.applyLoadedProfile(loaded);
 				this.screen.setDataReady(true);
+				this.screen.profileCoreApplied(view);
 			});
 		});
 	}

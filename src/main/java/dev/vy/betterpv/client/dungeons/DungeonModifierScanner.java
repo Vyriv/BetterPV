@@ -1,6 +1,7 @@
 package dev.vy.betterpv.client.dungeons;
 
 import dev.vy.betterpv.client.networth.InventoryDecoder;
+import dev.vy.betterpv.client.data.AttributeShardsData;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,16 +57,22 @@ public final class DungeonModifierScanner {
 
 	/**
 	 * Catacombs Graduate attribute shard: +2% class XP per level, max 10 → +20%.
-	 * Stored on the profile as {@code attributes.catacombs_graduate}.
-	 * When the attribute is absent from the API payload, assume max (Adjectils does the same).
+	 * Modern profiles store fused shard counts under attributes.stacks.
+	 * Missing API data is treated as no confirmed bonus.
 	 */
 	public static double readCatacombsGraduateBonus(com.google.gson.JsonObject member) {
 		if (member == null) {
-			return 0.20;
+			return 0;
+		}
+		var attributes = obj(member.get("attributes"));
+		var stacks = attributes == null ? null : obj(attributes.get("stacks"));
+		Float shards = stacks == null ? null : num(stacks.get("catacombs_graduate"));
+		if (shards != null && Float.isFinite(shards) && shards >= 0) {
+			return 0.02 * AttributeShardsData.levelFromShards("EPIC", Math.round(shards));
 		}
 		Float level = attributeLevel(member, "catacombs_graduate");
-		if (level == null) {
-			return 0.20;
+		if (level == null || !Float.isFinite(level)) {
+			return 0;
 		}
 		if (level <= 0) {
 			return 0;

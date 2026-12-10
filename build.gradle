@@ -83,29 +83,12 @@ tasks.withType(Test).configureEach {
 	workingDir = layout.buildDirectory.get().asFile
 }
 
-tasks.register("benchmarkNameStyleMatcher", JavaExec) {
-	group = "verification"
-	description = "Runs the cosmetic name matcher microbenchmark."
-	dependsOn("testClasses")
-	classpath = sourceSets.test.runtimeClasspath
-	mainClass = "dev.vy.betterpv.client.cosmetics.NameStyleMatcherBenchmark"
-}
-
 tasks.withType(Jar).configureEach {
 	from(rootProject.file("LICENSE")) {
 		into("META-INF")
 	}
 	from(rootProject.file("THIRD_PARTY_NOTICES.md")) {
 		into("META-INF")
-	}
-	from(rootProject.file("LICENSES/MPL-2.0.txt")) {
-		into("META-INF/LICENSES")
-	}
-	from(rootProject.file("LICENSES/MIT-meowdding.txt")) {
-		into("META-INF/LICENSES")
-	}
-	from(rootProject.file("LICENSES/MIT-NEU-REPO.txt")) {
-		into("META-INF/LICENSES")
 	}
 }
 

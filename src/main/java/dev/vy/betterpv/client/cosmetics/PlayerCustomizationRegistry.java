@@ -161,7 +161,7 @@ public final class PlayerCustomizationRegistry {
 				styledNameCandidates.addAll(exactCandidates);
 				scoreboardStyledNameCandidates.addAll(scoreboardCandidates(customization, names));
 			}
-			if (customization.hasExplicitNameColors()) {
+			if (customization.hasExplicitNameColors() || customization.nameFormatting().hasAdditionalFormatting()) {
 				gradientNameCandidates.addAll(exactCandidates);
 				scoreboardGradientNameCandidates.addAll(scoreboardCandidates(customization, names));
 			}
@@ -307,7 +307,7 @@ public final class PlayerCustomizationRegistry {
 			animated,
 			entry.style() == null ? null : entry.style().animationSpeed(),
 			entry.style() == null ? null : entry.style().animationSteps(),
-			entry.style() != null && entry.style().bold(),
+			entry.style() == null ? NameFormatting.NONE : entry.style().formatting(),
 			badge,
 			rankPrefix,
 			blankToNull(entry.capeResourcePath()),
@@ -382,7 +382,7 @@ public final class PlayerCustomizationRegistry {
 
 	public record PlayerCustomization(String username, String nickname, UUID uuid, List<String> aliases,
 			NameColors nameColors, List<Integer> nameLetterColors, boolean nameAnimated, Float nameAnimationSpeed,
-			Integer nameAnimationSteps, boolean nameBold, NameBadge nameBadge, NameRankPrefix nameRankPrefix,
+			Integer nameAnimationSteps, NameFormatting nameFormatting, NameBadge nameBadge, NameRankPrefix nameRankPrefix,
 			String capeResourcePath, String capeUrl) {
 		public PlayerCustomization {
 			aliases = aliases == null ? List.of() : aliases.stream()
@@ -410,7 +410,7 @@ public final class PlayerCustomizationRegistry {
 		}
 
 		public boolean hasDecorations() {
-			return hasExplicitNameColors() || nameBold || hasBadge() || hasRankPrefix();
+			return hasExplicitNameColors() || nameFormatting.any() || hasBadge() || hasRankPrefix();
 		}
 
 		public boolean hasNameCustomization() {
@@ -422,7 +422,7 @@ public final class PlayerCustomizationRegistry {
 		}
 
 		public boolean hasChatHeaderDecorations() {
-			return hasExplicitNameColors() || nameBold || hasNickname() || hasRankPrefix();
+			return hasExplicitNameColors() || nameFormatting.any() || hasNickname() || hasRankPrefix();
 		}
 
 		public boolean hasCapeCustomization() {
@@ -482,7 +482,10 @@ public final class PlayerCustomizationRegistry {
 				overlay.nameAnimated || nameAnimated,
 				overlay.nameAnimationSpeed != null ? overlay.nameAnimationSpeed : nameAnimationSpeed,
 				overlay.nameAnimationSteps != null ? overlay.nameAnimationSteps : nameAnimationSteps,
-				overlay.nameBold || nameBold,
+				new NameFormatting(overlay.nameFormatting.bold() || nameFormatting.bold(),
+					overlay.nameFormatting.italic() || nameFormatting.italic(),
+					overlay.nameFormatting.underline() || nameFormatting.underline(),
+					overlay.nameFormatting.strikethrough() || nameFormatting.strikethrough()),
 				overlay.nameBadge != null ? overlay.nameBadge : nameBadge,
 				overlay.nameRankPrefix != null ? overlay.nameRankPrefix : nameRankPrefix,
 				overlay.capeResourcePath != null ? overlay.capeResourcePath : capeResourcePath,

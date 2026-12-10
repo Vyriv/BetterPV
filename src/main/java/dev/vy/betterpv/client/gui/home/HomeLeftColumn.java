@@ -448,8 +448,7 @@ final class HomeLeftColumn {
 		this.nameHitW = nameW;
 		this.nameHitH = font.lineHeight;
 
-		PvDraw.fill(g, boxX, boxTop, boxW, boxH, 0xFF15151E);
-		g.outline(boxX, boxTop, boxW, boxH, PvDraw.COLOR_BORDER);
+		PvDraw.modelPanel(g, boxX, boxTop, boxW, boxH);
 
 		int[] modelBox = null;
 		if (snapshot.playerUuid() != null) {

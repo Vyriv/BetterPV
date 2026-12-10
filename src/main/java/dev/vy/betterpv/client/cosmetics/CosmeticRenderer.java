@@ -46,6 +46,8 @@ public final class CosmeticRenderer {
 
 	// Another mod may flip the shared property, so this runs every tick as well as on change.
 	private static void refresh() {
+		// The shared property is normally already canonical. Still accept changes from other mods.
+		if (seenMode != null && seenMode.equals(System.getProperty(PROPERTY))) return;
 		String mode = currentMode();
 		if (mode.equals(seenMode)) return;
 		boolean firstRun = seenMode == null;

@@ -426,13 +426,7 @@ public final class CrimsonSnapshot {
 	}
 
 	private static long readCrimsonEssence(JsonObject member) {
-		JsonObject currencies = Leveling.obj(member.get("currencies"));
-		JsonObject essence = currencies == null ? null : Leveling.obj(currencies.get("essence"));
-		JsonObject crimson = essence == null ? null : Leveling.obj(essence.get("CRIMSON"));
-		if (crimson != null) {
-			return (long) num(crimson.get("current"));
-		}
-		return 0L;
+		return EssenceBalances.balance(member, "CRIMSON");
 	}
 
 	public String selectedFaction() {

@@ -178,14 +178,14 @@ public final class CropsPage {
 		}
 	}
 
-	// Header totals the coin value of the crops still needed; Copper can't be bought so it stays in the tooltip.
+	// Header totals the coin value of the crops still needed; Brass can't be bought so it stays in the tooltip.
 	// A "+" marks a lower bound when some items have no price, "?" when none do.
 	static String costToMaxLabel(GardenCosts.ComposterRemaining total, ToDoubleFunction<String> price, ToIntFunction<String> width, int avail) {
 		if (total.none()) {
 			return "Maxed";
 		}
 		if (!total.needsItems()) {
-			return fit(List.of("To max: Copper only", "Copper only"), width, avail);
+			return fit(List.of("To max: Brass only", "Brass only"), width, avail);
 		}
 		double coins = total.coins(price);
 		String amount = coins <= 0D ? "?" : FormatUtil.shortCoins(coins) + (total.unpriced(price) > 0 ? "+" : "");

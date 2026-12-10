@@ -118,8 +118,6 @@ final class ProfileHomeParser {
 			return ProfileFetcher.failed(name, "Member data missing");
 		}
 
-		ProfileCoopIndex.warmCoopMemberNames(choices, undashed, name, null);
-
 		BetterPV.LOGGER.info("Parsing home core for {} ({})", name, cuteName);
 
 		Map<String, Leveling.Progress> weightLevels = WeightCalculator.buildLevels(member);
@@ -459,11 +457,10 @@ final class ProfileHomeParser {
 				long failed = Math.max(0, Math.round(attempts) - (long) Math.round(kills) - (ongoing ? 1 : 0));
 				available = true;
 				failures += failed;
-				if ("vampire".equals(entry[0])) {
-					partial |= failed > 0;
-				} else {
-					coins += failed * dev.vy.betterpv.client.slayer.SlayerXpCalculator.baseQuestCost(index + 1);
-				}
+				int fee = "vampire".equals(entry[0]) ? 0
+					: dev.vy.betterpv.client.slayer.SlayerXpCalculator.baseQuestCost(index + 1);
+				partial |= failed > 0 && fee == 0;
+				coins += failed * fee;
 			}
 		}
 		return new SlayerFailureEstimate(failures, coins, available, partial);
@@ -473,9 +470,9 @@ final class ProfileHomeParser {
 		var estimate = estimateSlayerFailures(member);
 		var lines = new ArrayList<dev.vy.betterpv.client.gui.PvTooltip.Line>();
 		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Failed Quests: "
-			+ (estimate.available() ? "~" + dev.vy.betterpv.client.data.FormatUtil.commas(estimate.failures()) : "Unknown")));
+			+ (estimate.available() ? dev.vy.betterpv.client.data.FormatUtil.commas(estimate.failures()) : "Unknown")));
 		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Coins Wasted: "
-			+ (estimate.available() ? "~" + dev.vy.betterpv.client.data.FormatUtil.commas(estimate.coins()) : "Unknown")));
+			+ (estimate.available() ? dev.vy.betterpv.client.data.FormatUtil.commas(estimate.coins()) : "Unknown")));
 		return lines;
 	}
 

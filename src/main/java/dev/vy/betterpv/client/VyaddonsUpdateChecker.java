@@ -3,6 +3,7 @@ package dev.vy.betterpv.client;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.vy.betterpv.client.api.BetterPvApiEndpoint;
 import dev.vy.betterpv.client.api.HypixelApiClient;
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -15,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -26,21 +28,19 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
 /**
- * One combined update notice per session for the Vyaddons mods (BetterPV, DRT). Both mods ship
- * an identical copy of this class; the first to initialize claims the check through a JVM system
- * property and reports on every installed Vyaddons mod, so the message is never printed twice.
- * Notification only: any network or parse failure is silently ignored.
+ * The first Vyaddons mod to initialize claims the combined update notice for the session.
+ * BetterPV also consumes the announcement metadata when it owns that check.
  */
 public final class VyaddonsUpdateChecker {
 	private static final String CLAIM_PROPERTY = "vyaddons.updateChecker.v2";
 	private static final String SELF = "betterpv";
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
-	private static final String UPDATE_URL = "https://api.vyriv.dev/v1/updates";
+	private static final int METADATA_LIMIT_BYTES = 32 * 1024;
 	private static final String USER_AGENT = "Vyaddons-Update-Checker";
 	private static final int HEADER_COLOR = 0xAAAAAA;
 	private static final int UP_TO_DATE_COLOR = 0x55FF55;
 	private static final int DISCORD_COLOR = 0x5865F2;
-	private static final String DISCORD_URL = "https://discord.gg/PFfhe9MWnr";
+	public static final String DISCORD_URL = "https://discord.gg/PFfhe9MWnr";
 	private static final List<Target> TARGETS = List.of(
 		new Target("betterpv", "BetterPV", "https://modrinth.com/mod/betterpv", 0xC9A7FF),
 		new Target("drt", "DRT", "https://modrinth.com/mod/drt", 0xFF8A8A)
@@ -53,10 +53,9 @@ public final class VyaddonsUpdateChecker {
 	}
 
 	public static void initialize() {
-		if (System.getProperties().putIfAbsent(CLAIM_PROPERTY, SELF) != null) {
-			return;
-		}
+		boolean ownsCheck = System.getProperties().putIfAbsent(CLAIM_PROPERTY, SELF) == null;
 		List<Result> installed = new ArrayList<>();
+		String installedBetterPv = null;
 		for (Target target : TARGETS) {
 			Optional<ModContainer> mod = FabricLoader.getInstance().getModContainer(target.modId());
 			if (mod.isEmpty()) {
@@ -64,11 +63,14 @@ public final class VyaddonsUpdateChecker {
 			}
 			String installedVersion = mod.get().getMetadata().getVersion().getFriendlyString();
 			installed.add(new Result(target, installedVersion, null));
+			if (SELF.equals(target.modId())) installedBetterPv = installedVersion;
 		}
 		if (installed.isEmpty()) {
 			return;
 		}
-		pending = fetchLatestVersions().thenApply(versions -> installed.stream()
+		CompletableFuture<JsonObject> metadata = ownsCheck ? fetchMetadata("/v1/updates") : null;
+		if (installedBetterPv != null) BetterPvAnnouncements.initialize(metadata, installedBetterPv);
+		if (metadata != null) pending = metadata.thenApply(VyaddonsUpdateChecker::parseVersions).thenApply(versions -> installed.stream()
 			.map(result -> new Result(
 				result.target(),
 				result.installed(),
@@ -79,6 +81,7 @@ public final class VyaddonsUpdateChecker {
 	}
 
 	private static void tick(Minecraft client) {
+		BetterPvAnnouncements.display(client);
 		if (shown || pending == null || !pending.isDone() || client.player == null || client.level == null || client.gui == null) {
 			return;
 		}
@@ -88,37 +91,54 @@ public final class VyaddonsUpdateChecker {
 		}
 	}
 
-	private static CompletableFuture<Map<String, String>> fetchLatestVersions() {
+	static HttpRequest metadataRequest(URI base, String path) {
+		return HttpRequest.newBuilder(base.resolve(path))
+			.timeout(TIMEOUT)
+			.header("User-Agent", USER_AGENT)
+			.header("Accept", "application/json")
+			.GET()
+			.build();
+	}
+
+	static CompletableFuture<JsonObject> fetchMetadata(String path) {
+		return fetchMetadataResponse(path, null).thenApply(VyaddonsUpdateChecker::parseMetadata);
+	}
+
+	static CompletableFuture<HttpResponse<String>> fetchMetadataResponse(String path, String etag) {
 		try {
-			HttpRequest request = HttpRequest.newBuilder(URI.create(UPDATE_URL))
-				.timeout(TIMEOUT)
-				.header("User-Agent", USER_AGENT)
-				.header("Accept", "application/json")
-				.GET()
-				.build();
-			return HypixelApiClient.http().sendAsync(request, HttpResponse.BodyHandlers.ofString())
-				.thenApply(VyaddonsUpdateChecker::parseVersions)
-				.exceptionally(error -> null);
+			HttpRequest request = metadataRequest(BetterPvApiEndpoint.base(), path);
+			if (etag != null) {
+				request = HttpRequest.newBuilder(request, (name, value) -> true).header("If-None-Match", etag).build();
+			}
+			var pendingResponse = HypixelApiClient.http().sendAsync(request,
+				HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), METADATA_LIMIT_BYTES));
+			return pendingResponse.copy().orTimeout(TIMEOUT.toSeconds(), TimeUnit.SECONDS).handle((response, failure) -> {
+				if (failure != null) pendingResponse.cancel(true);
+				return failure == null ? response : null;
+			});
 		} catch (RuntimeException exception) {
 			return CompletableFuture.completedFuture(null);
 		}
 	}
 
-	private static Map<String, String> parseVersions(HttpResponse<String> response) {
-		if (response.statusCode() != 200 || response.body() == null) {
+	static JsonObject parseMetadata(HttpResponse<String> response) {
+		if (response == null || response.statusCode() != 200) return null;
+		try {
+			JsonElement parsed = JsonParser.parseString(response.body());
+			return parsed instanceof JsonObject root ? root : null;
+		} catch (RuntimeException ignored) {
 			return null;
 		}
-		JsonElement parsed = JsonParser.parseString(response.body());
-		if (!parsed.isJsonObject()) {
-			return null;
-		}
-		JsonObject root = parsed.getAsJsonObject();
+	}
+
+	private static Map<String, String> parseVersions(JsonObject root) {
+		if (root == null) return null;
 		Map<String, String> versions = new HashMap<>();
 		for (Target target : TARGETS) {
 			JsonElement entry = root.get(target.modId());
 			if (entry == null || !entry.isJsonObject()) continue;
 			JsonElement version = entry.getAsJsonObject().get("version");
-			if (version != null && version.isJsonPrimitive()) {
+			if (version != null && version.isJsonPrimitive() && version.getAsJsonPrimitive().isString()) {
 				versions.put(target.modId(), version.getAsString());
 			}
 		}
@@ -172,7 +192,7 @@ public final class VyaddonsUpdateChecker {
 			.append(button);
 	}
 
-	private static String displayVersion(String raw) {
+	static String displayVersion(String raw) {
 		String normalized = normalizeVersion(raw);
 		int plus = normalized.indexOf('+');
 		return plus >= 0 ? normalized.substring(0, plus) : normalized;

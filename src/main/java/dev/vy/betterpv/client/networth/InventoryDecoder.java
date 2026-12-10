@@ -609,22 +609,10 @@ public final class InventoryDecoder {
 	}
 
 	private static List<Stack> parseEssence(JsonObject member) {
-		JsonObject currencies = InventoryDecodeSupport.obj(member.get("currencies"));
-		JsonObject essence = currencies == null ? null : InventoryDecodeSupport.obj(currencies.get("essence"));
-		if (essence == null) {
-			return List.of();
-		}
 		List<Stack> out = new ArrayList<>();
-		for (var entry : essence.entrySet()) {
-			JsonObject data = InventoryDecodeSupport.obj(entry.getValue());
-			if (data == null || !data.has("current")) {
-				continue;
-			}
-			int amount = data.get("current").getAsInt();
-			if (amount > 0) {
-				out.add(new Stack("ESSENCE_" + entry.getKey().toUpperCase(Locale.ROOT), amount, new CompoundTag(), List.of(), false));
-			}
-		}
+		dev.vy.betterpv.client.data.EssenceBalances.read(member).forEach((type, amount) -> {
+			if (amount > 0) out.add(new Stack("ESSENCE_" + type, amount, new CompoundTag(), List.of(), false));
+		});
 		return out;
 	}
 

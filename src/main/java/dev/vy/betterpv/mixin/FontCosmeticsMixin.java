@@ -45,12 +45,7 @@ public abstract class FontCosmeticsMixin {
 		try {
 			return action.get();
 		} finally {
-			int depth = vypv$decorationDepth.get() - 1;
-			if (depth <= 0) {
-				vypv$decorationDepth.remove();
-			} else {
-				vypv$decorationDepth.set(depth);
-			}
+			vypv$decorationDepth.set(vypv$decorationDepth.get() - 1);
 		}
 	}
 

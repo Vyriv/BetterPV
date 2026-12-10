@@ -19,8 +19,6 @@ public final class MuseumCache {
 	}
 
 	private static final ConcurrentHashMap<String, Entry> CACHE = new ConcurrentHashMap<>();
-	/** Earliest time a manual refresh is allowed (after a successful fetch/refresh). */
-	private static final ConcurrentHashMap<String, Long> NEXT_REFRESH_AT_MS = new ConcurrentHashMap<>();
 
 	private MuseumCache() {
 	}
@@ -42,31 +40,19 @@ public final class MuseumCache {
 	public static void put(UUID uuid, String profileId, JsonObject museumMember, int itemCount) {
 		String k = key(uuid, profileId);
 		CACHE.put(k, new Entry(museumMember, System.currentTimeMillis(), itemCount));
-		NEXT_REFRESH_AT_MS.put(k, System.currentTimeMillis() + REFRESH_COOLDOWN_MS);
-	}
-
-	public static void invalidate(UUID uuid, String profileId) {
-		String k = key(uuid, profileId);
-		CACHE.remove(k);
-		// Keep NEXT_REFRESH_AT_MS so manual refresh cooldown still applies.
 	}
 
 	public static boolean canRefresh(UUID uuid, String profileId) {
-		Long next = NEXT_REFRESH_AT_MS.get(key(uuid, profileId));
-		return next == null || System.currentTimeMillis() >= next;
+		return refreshReadyInMs(uuid, profileId) == 0L;
 	}
 
 	public static long refreshReadyInMs(UUID uuid, String profileId) {
-		Long next = NEXT_REFRESH_AT_MS.get(key(uuid, profileId));
-		if (next == null) {
-			return 0L;
-		}
-		return Math.max(0L, next - System.currentTimeMillis());
+		Entry entry = get(uuid, profileId);
+		return entry == null ? 0L : Math.max(0L, entry.fetchedAtMs() + REFRESH_COOLDOWN_MS - System.currentTimeMillis());
 	}
 
 	/** Clear everything (e.g. when viewing a different profile). */
 	public static void clearAll() {
 		CACHE.clear();
-		NEXT_REFRESH_AT_MS.clear();
 	}
 }

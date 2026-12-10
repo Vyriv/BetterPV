@@ -21,8 +21,6 @@ public final class DungeonXpData {
 	private static List<FloorDef> floors = List.of();
 	private static double[] hecatombSPlus = new double[] { 0 };
 	private static double expertRingBonus = 0.1;
-	private static double experiencedFloorBonus = 0.5;
-	private static int experiencedFloorMinCompletions = 5;
 	private static boolean loaded;
 
 	private DungeonXpData() {
@@ -39,12 +37,6 @@ public final class DungeonXpData {
 		}
 		if (root.has("expert_ring_bonus") && root.get("expert_ring_bonus").isJsonPrimitive()) {
 			expertRingBonus = root.get("expert_ring_bonus").getAsDouble();
-		}
-		if (root.has("experienced_floor_bonus") && root.get("experienced_floor_bonus").isJsonPrimitive()) {
-			experiencedFloorBonus = root.get("experienced_floor_bonus").getAsDouble();
-		}
-		if (root.has("experienced_floor_min_completions") && root.get("experienced_floor_min_completions").isJsonPrimitive()) {
-			experiencedFloorMinCompletions = root.get("experienced_floor_min_completions").getAsInt();
 		}
 		if (root.has("hecatomb_s_plus") && root.get("hecatomb_s_plus").isJsonArray()) {
 			JsonArray arr = root.getAsJsonArray("hecatomb_s_plus");
@@ -80,16 +72,6 @@ public final class DungeonXpData {
 	public static double expertRingBonus() {
 		ensureLoaded();
 		return expertRingBonus;
-	}
-
-	public static double experiencedFloorBonus() {
-		ensureLoaded();
-		return experiencedFloorBonus;
-	}
-
-	public static boolean isExperiencedFloor(long completions) {
-		ensureLoaded();
-		return completions >= experiencedFloorMinCompletions;
 	}
 
 	public static double hecatombBonus(int level) {

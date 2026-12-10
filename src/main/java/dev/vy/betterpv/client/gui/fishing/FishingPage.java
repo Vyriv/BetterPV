@@ -139,13 +139,13 @@ public final class FishingPage {
 		)));
 		if (this.snapshot.dolphinMilestone() >= 0L) {
 			int rowY = ly;
-			ly = statLine(g, font, "Dolphin milestone", FormatUtil.commas(this.snapshot.dolphinMilestone()),
+			ly = statLine(g, font, "Legacy Dolphin kills", FormatUtil.commas(this.snapshot.dolphinMilestone()),
 				lx, ly, lw, PvDraw.COLOR_TEXT);
 			this.zones.add(HoverZone.of(lx, rowY, lw, STAT_ROW, List.of(
-				PvTooltip.Line.title("Dolphin milestone", PvDraw.COLOR_TEXT),
+				PvTooltip.Line.title("Legacy Dolphin kills", PvDraw.COLOR_TEXT),
 				PvTooltip.Line.divider(),
-				PvTooltip.Line.of("Sea creatures killed toward the", PvDraw.COLOR_MUTED),
-				PvTooltip.Line.of("Dolphin pet's milestone rewards.", PvDraw.COLOR_MUTED),
+				PvTooltip.Line.of("Historical counter from the", PvDraw.COLOR_MUTED),
+				PvTooltip.Line.of("retired Dolphin milestone.", PvDraw.COLOR_MUTED),
 				PvTooltip.Line.of("Hypixel keeps this as a separate", PvDraw.COLOR_MUTED),
 				PvTooltip.Line.of("counter from Kills, so the two", PvDraw.COLOR_MUTED),
 				PvTooltip.Line.of("totals don't match.", PvDraw.COLOR_MUTED)

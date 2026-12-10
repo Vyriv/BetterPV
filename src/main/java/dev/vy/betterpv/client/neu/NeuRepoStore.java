@@ -4,10 +4,11 @@ import dev.vy.betterpv.BetterPV;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.LinkOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -50,20 +51,26 @@ final class NeuRepoStore {
 	}
 
 	static boolean isValidRepoContent(Path root) {
-		return root != null
-			&& Files.isDirectory(root.resolve("items"))
-			&& Files.isDirectory(root.resolve("constants"));
+		if (root == null) return false;
+		try {
+			return RepositoryArchive.isPlainDirectory(root.resolve("items"))
+				&& RepositoryArchive.isPlainDirectory(root.resolve("constants"));
+		} catch (IOException invalid) {
+			return false;
+		}
 	}
 
 	static <T> T withExclusiveLock(Path base, Callable<T> action) throws Exception {
 		Files.createDirectories(base);
+		if (!RepositoryArchive.isPlainDirectory(base)) throw new IOException("Unsafe NEU cache directory");
 		Path lockPath = base.resolve(LOCK_NAME).toAbsolutePath().normalize();
 		Object jvmLock = JVM_LOCKS.computeIfAbsent(lockPath.toString(), ignored -> new Object());
 		synchronized (jvmLock) {
 			try (FileChannel channel = FileChannel.open(
 				lockPath,
 				StandardOpenOption.CREATE,
-				StandardOpenOption.WRITE
+				StandardOpenOption.WRITE,
+				LinkOption.NOFOLLOW_LINKS
 			);
 				FileLock lock = channel.lock()) {
 				return action.call();
@@ -103,15 +110,10 @@ final class NeuRepoStore {
 			throw new IOException("Staged NEU-REPO missing items/constants");
 		}
 
-		deleteRecursive(backup);
-		boolean hadLive = Files.exists(live);
-		if (hadLive) {
-			if (!isValidRepoContent(live)) {
-				deleteRecursive(live);
-				hadLive = false;
-			} else {
-				moveToAbsent(live, backup);
-			}
+		if (isValidRepoContent(live)) {
+			moveToAbsent(live, backup);
+		} else {
+			deleteRecursive(live);
 		}
 
 		try {
@@ -164,56 +166,40 @@ final class NeuRepoStore {
 		return false;
 	}
 
-	/**
-	 * Move {@code source} to {@code target} where {@code target} must not already exist as a
-	 * non-empty directory. On Windows this is the reliable rename path; copy+delete is only a
-	 * fallback when the rename itself fails (cross-volume, locks).
-	 */
+	/** Rename within the same cache filesystem. A failed rename leaves the source in place. */
 	static void moveToAbsent(Path source, Path target) throws IOException {
-		if (source.equals(target)) {
-			return;
-		}
-		if (Files.exists(target)) {
-			deleteRecursive(target);
-		}
-		try {
-			Files.move(source, target);
-			return;
-		} catch (IOException moveFailed) {
-			BetterPV.LOGGER.debug("Directory move failed, copying instead: {} -> {}", source, target, moveFailed);
-		}
-		copyDirectory(source, target);
-		deleteRecursive(source);
-		if (!Files.exists(target)) {
-			throw new IOException("Failed to publish directory to " + target);
-		}
-	}
-
-	static void copyDirectory(Path source, Path target) throws IOException {
-		Files.createDirectories(target);
-		Files.walkFileTree(source, new SimpleFileVisitor<>() {
-			@Override
-			public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-				Path dest = target.resolve(source.relativize(dir).toString());
-				Files.createDirectories(dest);
-				return FileVisitResult.CONTINUE;
+		if (source.equals(target)) return;
+		if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) deleteRecursive(target);
+		for (int attempt = 0; ; attempt++) {
+			try {
+				Files.move(source, target);
+				return;
+			} catch (AccessDeniedException locked) {
+				// Windows can temporarily deny a rename while another process inspects the directory.
+				if (attempt == 3) throw locked;
+				try {
+					Thread.sleep(25L << attempt);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw locked;
+				}
 			}
-
-			@Override
-			public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-				Path dest = target.resolve(source.relativize(file).toString());
-				Files.createDirectories(dest.getParent());
-				Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING);
-				return FileVisitResult.CONTINUE;
-			}
-		});
+		}
 	}
 
 	static void deleteRecursive(Path root) throws IOException {
-		if (root == null || !Files.exists(root)) {
+		if (root == null || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
 			return;
 		}
 		Files.walkFileTree(root, new SimpleFileVisitor<>() {
+			@Override
+			public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+				if (RepositoryArchive.isPlainDirectory(dir)) return FileVisitResult.CONTINUE;
+				// Unlink directory redirects, including Windows junctions, without visiting their target.
+				Files.deleteIfExists(dir);
+				return FileVisitResult.SKIP_SUBTREE;
+			}
+
 			@Override
 			public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
 				Files.deleteIfExists(file);

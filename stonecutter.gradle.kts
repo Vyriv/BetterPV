@@ -7,6 +7,21 @@ stonecutter active "26.2"
 
 stonecutter parameters {
 	replacements {
+		// 26.3 exposes these texture types through RenderPearl.
+		regex(current.parsed >= "26.3") {
+			replace(
+				"com\\.mojang\\.blaze3d\\.GpuFormat" to "com.mojang.renderpearl.api.GpuFormat",
+				"com\\.mojang\\.renderpearl\\.api\\.GpuFormat" to "com.mojang.blaze3d.GpuFormat"
+			)
+			replace(
+				"com\\.mojang\\.blaze3d\\.textures\\.FilterMode(?=;)" to "com.mojang.renderpearl.api.textures.FilterMode",
+				"com\\.mojang\\.renderpearl\\.api\\.textures\\.FilterMode(?=;)" to "com.mojang.blaze3d.textures.FilterMode"
+			)
+			replace(
+				"com\\.mojang\\.blaze3d\\.textures\\.GpuTexture(?=;)" to "com.mojang.renderpearl.api.textures.GpuTexture",
+				"com\\.mojang\\.renderpearl\\.api\\.textures\\.GpuTexture(?=;)" to "com.mojang.blaze3d.textures.GpuTexture"
+			)
+		}
 		// Mojang split screen/HUD ownership off Minecraft in 26.2: Minecraft#screen
 		// and Minecraft#setScreen are gone, replaced by Gui#screen()/Gui#setScreen.
 		// Canonical source (26.2+) already uses the Gui-owned API; these replacements

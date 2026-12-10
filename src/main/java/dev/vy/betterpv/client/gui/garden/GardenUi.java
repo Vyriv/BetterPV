@@ -15,9 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -212,7 +210,7 @@ public final class GardenUi {
 		tip.add(PvTooltip.Line.of("Upgrade: +" + crop.upgradeLevel(), PvDraw.COLOR_MUTED));
 		GardenCosts.Progress copper = crop.upgradeCopper();
 		tip.add(PvTooltip.Line.of(
-			"Copper: " + FormatUtil.commas(copper.spent()) + " / " + FormatUtil.commas(copper.total())
+			"Brass: " + FormatUtil.commas(copper.spent()) + " / " + FormatUtil.commas(copper.total())
 				+ " (" + FormatUtil.percent(copper.fraction()) + ")",
 			copper.maxed() ? COMPLETED_C : COPPER
 		));
@@ -275,7 +273,7 @@ public final class GardenUi {
 			tip.add(PvTooltip.Line.of("Nothing left to buy", COMPLETED_C));
 			return;
 		}
-		tip.add(PvTooltip.Line.row("Copper", PvDraw.COLOR_MUTED, FormatUtil.commas(remaining.copper()), COPPER));
+		tip.add(PvTooltip.Line.row("Brass", PvDraw.COLOR_MUTED, FormatUtil.commas(remaining.copper()), COPPER));
 		if (!remaining.crops().isEmpty()) {
 			tip.add(PvTooltip.Line.of("Crops", PvDraw.COLOR_ACCENT));
 			for (var e : remaining.crops().entrySet()) {

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
+import dev.vy.betterpv.client.price.HypixelItemsCache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,7 +42,7 @@ public final class PetLoreResolver {
 		}
 		if (pet.hasHeldItem()) {
 			out.add("");
-			out.add("§7Held Item: §a" + prettyId(pet.heldItem()));
+			out.add("§7Held Item: §a" + heldItemName(pet.heldItem()));
 		}
 		if (pet.candyUsed() > 0) {
 			out.add("§7Candy Used: §a" + pet.candyUsed());
@@ -97,6 +98,34 @@ public final class PetLoreResolver {
 		}
 		out.sort(java.util.Comparator.comparing((PetType p) -> p.name().toLowerCase(Locale.ROOT)));
 		return out;
+	}
+
+	/** Follow documented same-species Kat recipes, including recipes requiring an upgrade item. */
+	public static boolean canUpgrade(PetType target, int ownedTier) {
+		return canUpgrade(target, ownedTier, NeuRepoCache::get);
+	}
+
+	static boolean canUpgrade(PetType target, int ownedTier, java.util.function.Function<String, JsonObject> catalog) {
+		if (ownedTier < 0 || target.tierIndex() > 5 || ownedTier >= target.tierIndex()) return false;
+		for (int next = target.tierIndex(); next > ownedTier; next--) {
+			String output = target.type() + ";" + next;
+			String input = target.type() + ";" + (next - 1);
+			JsonObject item = catalog.apply(output);
+			JsonArray recipes = item != null && item.get("recipes") instanceof JsonArray entries ? entries : new JsonArray();
+			boolean found = false;
+			for (JsonElement entry : recipes) {
+				if (entry instanceof JsonObject recipe
+					&& new com.google.gson.JsonPrimitive("katgrade").equals(recipe.get("type"))
+					&& new com.google.gson.JsonPrimitive(input).equals(recipe.get("input"))
+					&& new com.google.gson.JsonPrimitive(output).equals(recipe.get("output"))) {
+					found = true;
+					break;
+				}
+			}
+			if (!found && !(next == target.tierIndex() && next <= 4 && next == ownedTier + 1
+				&& PetListRules.wispRank(target.type()) < 0)) return false;
+		}
+		return true;
 	}
 
 	private static List<String> neuLore(String neuId) {
@@ -297,6 +326,19 @@ public final class PetLoreResolver {
 			case "UNCOMMON" -> "§a";
 			default -> "§f";
 		};
+	}
+
+	private static String heldItemName(String id) {
+		JsonObject catalog = HypixelItemsCache.get(id);
+		JsonObject definition = catalog == null ? NeuRepoCache.get(id) : catalog;
+		JsonElement name = definition == null ? null : definition.get(catalog == null ? "displayname" : "name");
+		if (name != null && name.isJsonPrimitive()) {
+			String label = PlayerStatsCalculator.stripFormatting(name.getAsString());
+			if (!label.isBlank()) {
+				return label;
+			}
+		}
+		return prettyId(id);
 	}
 
 	private static String prettyId(String id) {

@@ -46,9 +46,13 @@ public final class PvTooltip {
 		BLANK
 	}
 
-	public record Span(String text, int color, boolean bold, boolean italic, boolean obfuscated) {
+	public record Span(String text, int color, boolean bold, boolean italic, boolean obfuscated, boolean underline, boolean strikethrough) {
 		public Span {
 			text = text == null ? "" : text;
+		}
+
+		public Span(String text, int color, boolean bold, boolean italic, boolean obfuscated) {
+			this(text, color, bold, italic, obfuscated, false, false);
 		}
 
 		public Span(String text, int color, boolean bold, boolean italic) {
@@ -81,6 +85,8 @@ public final class PvTooltip {
 				.withBold(this.bold ? Boolean.TRUE : null)
 				.withObfuscated(this.obfuscated ? Boolean.TRUE : null)
 				.withColor(TextColor.fromRgb(this.color & 0xFFFFFF));
+			if (this.underline) style = style.withUnderlined(true);
+			if (this.strikethrough) style = style.withStrikethrough(true);
 			return Component.literal(this.text).setStyle(style);
 		}
 	}
@@ -596,8 +602,7 @@ public final class PvTooltip {
 			if (span == null || span.text().isEmpty()) {
 				continue;
 			}
-			// Obfuscated / italic need Component rendering so the font applies §k scramble.
-			if (span.obfuscated() || span.italic()) {
+			if (span.obfuscated() || span.italic() || span.underline() || span.strikethrough()) {
 				Component c = span.toComponent();
 				PvDraw.text(g, font, c, cx, y);
 				cx += font.width(c);

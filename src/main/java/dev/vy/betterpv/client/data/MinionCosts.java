@@ -65,7 +65,8 @@ public final class MinionCosts {
 		"REVENANT_GENERATOR", Category.COMBAT,
 		"TARANTULA_GENERATOR", Category.COMBAT,
 		"VOIDLING_GENERATOR", Category.COMBAT,
-		"INFERNO_GENERATOR", Category.COMBAT
+		"INFERNO_GENERATOR", Category.COMBAT,
+		"SVEN_GENERATOR", Category.COMBAT
 	);
 
 	private static final Map<String, Category> CATEGORY_CACHE = new java.util.concurrent.ConcurrentHashMap<>();

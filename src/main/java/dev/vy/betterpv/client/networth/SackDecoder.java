@@ -70,11 +70,22 @@ final class SackDecoder {
 				}
 			}
 		}
-		Map<String, List<String>> defs = NeuRepoCache.sackDefinitions();
+		Map<String, List<String>> defs = new LinkedHashMap<>(NeuRepoCache.sackDefinitions());
+		defs.remove("Witch");
+		defs.computeIfPresent("Mutations", (name, items) -> {
+			var contents = new LinkedHashSet<>(items);
+			contents.add("ALL_IN_ALOE_FRAGMENT");
+			return List.copyOf(contents);
+		});
+		defs.put("Witch's Sack", List.of("BRITTLE_POWDER", "CONSOLE_PANEL", "CRUNCHY_BUG", "DIRTY_FINGERNAILS",
+			"FESTERING_FLY", "FROG_LEGS", "FUNNY_BONE", "GELATINOUS_GLOOP", "GLACIATED_BRAINS", "JAWBREAKER",
+			"NEVER_MELT_ICE", "PIXIE_DUST", "ROTTED_LEAF", "RUFFLED_FEATHER", "SHIELD_DUST", "SMOLDERING_EMBERS",
+			"SPELL_SOOT", "SPIDER_EGG", "VOID_OOZE", "WARMED_FLAKES", "WATERBORNE_LICE"));
 		Map<String, String> sackItems = new LinkedHashMap<>();
 		for (String name : defs.keySet()) {
 			sackItems.put(name, NeuRepoCache.sackItemId(name));
 		}
+		sackItems.put("Witch's Sack", "WITCH_SACK");
 		return buildSackPages(defs, sackItems, counts, ownedSackKeys(inventory));
 	}
 

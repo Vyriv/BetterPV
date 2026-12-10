@@ -5,7 +5,7 @@ import dev.vy.betterpv.client.data.ArmorColorService;
 import dev.vy.betterpv.client.data.ArmorColorTooltip;
 import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.InventorySnapshot;
-import dev.vy.betterpv.client.gui.SkyBlockSymbols;
+import dev.vy.betterpv.client.data.SkyBlockSymbols;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.ItemWorth;
 import dev.vy.betterpv.client.networth.NbtAttrs;
@@ -144,19 +144,31 @@ final class ItemTooltipEnricher {
 		if (slot == null || slot.isEmpty() || lines == null) {
 			return;
 		}
-		InventoryDecoder.Stack worth = new InventoryDecoder.Stack(
-			slot.id(),
-			slot.count(),
-			slot.extraAttributes() == null ? new CompoundTag() : slot.extraAttributes(),
-			slot.lore() == null ? List.of() : slot.lore(),
-			slot.soulbound(),
-			slot.displayName(),
-			slot.dyeColor(),
-			slot.skullValue(),
-			slot.skullSignature()
-		);
-		double value = ItemWorth.value(worth);
+		appendEstimatedValue(lines, itemBreakdown(slot), false, false);
+	}
+
+	static ItemWorth.Breakdown itemBreakdown(InventorySnapshot.Slot slot) {
+		return ItemWorth.breakdown(new InventoryDecoder.Stack(
+			slot.id(), slot.count(), slot.extraAttributes(), slot.lore(), slot.soulbound(),
+			slot.displayName(), slot.dyeColor(), slot.skullValue(), slot.skullSignature()
+		));
+	}
+
+	static void appendWardrobeValue(List<Component> lines, ItemWorth.Breakdown item, boolean loading) {
+		appendEstimatedValue(lines, item, true, loading);
+	}
+
+	private static void appendEstimatedValue(
+		List<Component> lines, ItemWorth.Breakdown item, boolean showCoverage, boolean loading
+	) {
+		double value = item == null ? 0 : item.total();
+		int rarityIndex = findRarityLineIndex(lines);
+		int insertAt = rarityIndex >= 0 ? rarityIndex + 1 : lines.size();
 		if (value <= 0) {
+			if (showCoverage) {
+				lines.add(insertAt, Component.literal(loading ? "Loading prices" : "Price unavailable")
+					.withStyle(ChatFormatting.GRAY));
+			}
 			return;
 		}
 		String coins = FormatUtil.shortCoins(Math.round(value));
@@ -167,8 +179,6 @@ final class ItemTooltipEnricher {
 		MutableComponent hint = Component.literal("Click to view value breakdown")
 			.withStyle(Style.EMPTY.withColor(ChatFormatting.DARK_GRAY).withItalic(true));
 
-		int rarityIndex = findRarityLineIndex(lines);
-		int insertAt = rarityIndex >= 0 ? rarityIndex + 1 : lines.size();
 		lines.add(insertAt, estimated);
 		lines.add(insertAt + 1, hint);
 	}
@@ -312,6 +322,29 @@ final class ItemTooltipEnricher {
 			.append(Component.literal("a").withStyle(marker))
 			.append(Component.literal(" " + core + " ").withStyle(body))
 			.append(Component.literal("a").withStyle(marker));
+	}
+
+	private static final java.util.regex.Pattern PET_PROGRESS =
+		java.util.regex.Pattern.compile("^Progress to Level [0-9]+:\\s*([0-9]+(?:\\.[0-9]+)?)%");
+
+	static void restorePetProgressBar(List<Component> lore, InventorySnapshot.Slot slot) {
+		if (!NbtAttrs.has(slot.extraAttributes(), "petInfo")) return;
+		for (int i = 0; i < lore.size(); i++) {
+			var matcher = PET_PROGRESS.matcher(lore.get(i).getString().strip());
+			if (!matcher.find() || i + 1 >= lore.size()) continue;
+			String following = lore.get(i + 1).getString().strip();
+			int first = 0;
+			while (first < following.length() && (Character.isDigit(following.charAt(first))
+				|| following.charAt(first) == ',' || following.charAt(first) == '.')) first++;
+			if (first > 0 && following.substring(first).stripLeading().startsWith("/")) {
+				int filled = Math.clamp((int) Math.floor(Double.parseDouble(matcher.group(1)) / 5), 0, 20);
+				Component bar = Component.literal("▬".repeat(filled)).withColor(0x00AA00)
+					.append(Component.literal("▬".repeat(20 - filled)).withColor(0xFFFFFF))
+					.append(Component.literal(" "));
+				lore.set(i + 1, bar.copy().append(lore.get(i + 1)));
+			}
+			return;
+		}
 	}
 
 	/** Removes static leading/trailing recomb "a" placeholders left by API lore. */

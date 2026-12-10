@@ -72,40 +72,15 @@ public final class CataXpMath {
 			key = mayor.get("key").getAsString().toLowerCase(Locale.ROOT);
 		}
 		String id = key.isBlank() ? name : key;
-		if (id.contains("derpy")) {
-			return 1.5;
-		}
-		if (id.contains("aura")) {
-			return 1.59;
-		}
+		if (id.equals("derpy")) return 1.5;
 		if (mayor != null && mayor.has("perks") && mayor.get("perks").isJsonArray()) {
-			JsonArray perks = mayor.getAsJsonArray("perks");
-			for (JsonElement el : perks) {
-				if (!el.isJsonObject()) {
-					continue;
-				}
+			for (JsonElement el : mayor.getAsJsonArray("perks")) {
+				if (!el.isJsonObject()) continue;
 				JsonObject perk = el.getAsJsonObject();
-				String desc = "";
-				if (perk.has("description") && perk.get("description").isJsonPrimitive()) {
-					desc = perk.get("description").getAsString().toLowerCase(Locale.ROOT);
-				}
-				String perkName = perk.has("name") && perk.get("name").isJsonPrimitive()
-					? perk.get("name").getAsString().toLowerCase(Locale.ROOT) : "";
-				boolean xpPerk = desc.contains("catacombs") && desc.contains("experi")
-					|| desc.contains("dungeon") && desc.contains("experi")
-					|| perkName.contains("derpy")
-					|| perkName.contains("aura");
-				if (!xpPerk) {
-					continue;
-				}
-				if (desc.contains("59%") || id.contains("aura") || perkName.contains("aura")) {
-					return 1.59;
-				}
-				if (desc.contains("50%") || id.contains("derpy") || perkName.contains("derpy")) {
-					return 1.5;
-				}
+				if (perk.has("name") && perk.get("name").isJsonPrimitive()
+					&& perk.get("name").getAsString().equalsIgnoreCase("MOAR SKILLZ!!!")) return 1.5;
 			}
 		}
-		return 1.0;
+		return 1;
 	}
 }

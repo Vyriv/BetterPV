@@ -1,6 +1,7 @@
 package dev.vy.betterpv.client.cosmetics;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,56 +51,66 @@ final class NameStyleMatcher {
 	}
 
 	static boolean containsCandidate(String text, Index index) {
-		return text != null && !text.isEmpty() && index != null && !index.isEmpty()
-			&& findFirstNameMatch(text, index, 0) != null;
+		return matchPosition(text, index, 0) >= 0;
 	}
 
 	static MatchedCustomization findFirstNameMatch(String text, Index index, int startIndex) {
-		if (text == null || text.isEmpty() || index == null || index.isEmpty()) return null;
+		long match = matchPosition(text, index, startIndex);
+		if (match < 0) return null;
+		int start = (int) (match >>> 32);
+		var candidate = index.candidates[(int) match];
+		return new MatchedCustomization(start, text.substring(start, start + candidate.value().length()), candidate.customization());
+	}
+
+	// Keep the boolean probe free of result objects and substrings.
+	private static long matchPosition(String text, Index index, int startIndex) {
+		if (text == null || text.isEmpty() || index == null || index.isEmpty()) return -1L;
 		for (int matchStart = Math.max(0, startIndex); matchStart < text.length(); matchStart++) {
-			int nodeIndex = 0;
-			PlayerCustomizationRegistry.NameCandidate bestCandidate = null;
+			char first = text.charAt(matchStart);
+			int nodeIndex = first < 128 ? index.asciiRoot[first] : index.nodes[0].child(foldCase(first));
+			int bestCandidate = -1;
 			for (int cursor = matchStart; cursor < text.length(); cursor++) {
-				nodeIndex = index.nodes[nodeIndex].child(foldCase(text.charAt(cursor)));
 				if (nodeIndex < 0) break;
 				for (int candidateIndex : index.nodes[nodeIndex].candidateIndexes) {
 					PlayerCustomizationRegistry.NameCandidate candidate = index.candidates[candidateIndex];
 					int end = matchStart + candidate.value().length();
 					if (candidate.requiresBoundary() && !isNameBoundary(text, matchStart, end)) continue;
-					if (bestCandidate == null || candidate.value().length() > bestCandidate.value().length()) {
-						bestCandidate = candidate;
+					if (bestCandidate < 0 || candidate.value().length() > index.candidates[bestCandidate].value().length()) {
+						bestCandidate = candidateIndex;
 					}
 				}
+				if (cursor + 1 < text.length()) nodeIndex = index.nodes[nodeIndex].child(foldCase(text.charAt(cursor + 1)));
 			}
-			if (bestCandidate != null) {
-				String matchedText = text.substring(matchStart, matchStart + bestCandidate.value().length());
-				return new MatchedCustomization(matchStart, matchedText, bestCandidate.customization());
-			}
+			if (bestCandidate >= 0) return ((long) matchStart << 32) | bestCandidate;
 		}
-		return null;
+		return -1L;
 	}
 
 	private static char foldCase(char character) {
+		if (character < 128) return character >= 'A' && character <= 'Z' ? (char) (character + 'a' - 'A') : character;
 		return Character.toLowerCase(Character.toUpperCase(character));
 	}
 
 	private static boolean isNameBoundary(String text, int start, int endExclusive) {
-		return isNameBoundaryCharacter(start > 0 ? text.charAt(start - 1) : null)
-			&& isNameBoundaryCharacter(endExclusive < text.length() ? text.charAt(endExclusive) : null);
+		return (start == 0 || isNameBoundaryCharacter(text.charAt(start - 1)))
+			&& (endExclusive == text.length() || isNameBoundaryCharacter(text.charAt(endExclusive)));
 	}
 
-	private static boolean isNameBoundaryCharacter(Character character) {
-		return character == null || (!Character.isLetterOrDigit(character) && character != '_');
+	private static boolean isNameBoundaryCharacter(char character) {
+		return !Character.isLetterOrDigit(character) && character != '_';
 	}
 
 	static final class Index {
 		private static final Index EMPTY = new Index(new PlayerCustomizationRegistry.NameCandidate[0], new Node[]{Node.EMPTY});
 		private final PlayerCustomizationRegistry.NameCandidate[] candidates;
 		private final Node[] nodes;
+		private final int[] asciiRoot;
 
 		private Index(PlayerCustomizationRegistry.NameCandidate[] candidates, Node[] nodes) {
 			this.candidates = candidates;
 			this.nodes = nodes;
+			this.asciiRoot = new int[128];
+			Arrays.setAll(this.asciiRoot, i -> nodes[0].child(foldCase((char) i)));
 		}
 
 		boolean isEmpty() {

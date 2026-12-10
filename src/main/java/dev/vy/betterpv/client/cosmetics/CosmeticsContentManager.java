@@ -148,13 +148,14 @@ public final class CosmeticsContentManager {
 			: style.gradientSpacing != null ? style.gradientSpacing : 1.0F;
 		gradientSpacing = Math.max(1.0F, Math.min(10.0F, gradientSpacing));
 		boolean animated = Boolean.TRUE.equals(style.animated);
+		NameFormatting formatting = new NameFormatting(style.bold, style.italic, style.underline, style.strikethrough);
 
 		return switch (normalizedMode) {
 			case "inherit_rank", "inherit-rank", "inherit" -> new LoadedNameStyle(LoadedNameStyle.Mode.INHERIT_RANK, 0xFFFFFF, 0xFFFFFF,
-				style.bold, List.of(), animationSpeed, animationSteps, gradientSpacing);
+				formatting, List.of(), animationSpeed, animationSteps, gradientSpacing);
 			case "solid" -> {
 				Integer color = parseColor(firstNonBlank(style.color, style.leftColor, style.rightColor));
-				yield color == null ? null : new LoadedNameStyle(LoadedNameStyle.Mode.SOLID, color, color, style.bold, List.of(), animationSpeed,
+				yield color == null ? null : new LoadedNameStyle(LoadedNameStyle.Mode.SOLID, color, color, formatting, List.of(), animationSpeed,
 					animationSteps, gradientSpacing);
 			}
 			case "gradient" -> {
@@ -162,13 +163,13 @@ public final class CosmeticsContentManager {
 				Integer right = parseColor(firstNonBlank(style.rightColor, style.color));
 				if (left == null || right == null) yield null;
 				LoadedNameStyle.Mode mode = animated || animationSpeed != null ? LoadedNameStyle.Mode.ANIMATED_GRADIENT : LoadedNameStyle.Mode.GRADIENT;
-				yield new LoadedNameStyle(mode, left, right, style.bold, List.of(), animationSpeed, animationSteps, gradientSpacing);
+				yield new LoadedNameStyle(mode, left, right, formatting, List.of(), animationSpeed, animationSteps, gradientSpacing);
 			}
 			case "animated_gradient", "animated-gradient", "animatedgradient" -> {
 				Integer left = parseColor(firstNonBlank(style.leftColor, style.color));
 				Integer right = parseColor(firstNonBlank(style.rightColor, style.color));
 				if (left == null || right == null) yield null;
-				yield new LoadedNameStyle(LoadedNameStyle.Mode.ANIMATED_GRADIENT, left, right, style.bold, List.of(), animationSpeed, animationSteps,
+				yield new LoadedNameStyle(LoadedNameStyle.Mode.ANIMATED_GRADIENT, left, right, formatting, List.of(), animationSpeed, animationSteps,
 					gradientSpacing);
 			}
 			case "multicolor" -> {
@@ -177,7 +178,7 @@ public final class CosmeticsContentManager {
 					.filter(color -> color != null)
 					.toList();
 				yield colors.isEmpty() ? null : new LoadedNameStyle(LoadedNameStyle.Mode.MULTICOLOR, colors.get(0), colors.get(colors.size() - 1),
-					style.bold, colors, animationSpeed, animationSteps, gradientSpacing);
+					formatting, colors, animationSpeed, animationSteps, gradientSpacing);
 			}
 			default -> null;
 		};
@@ -304,7 +305,7 @@ public final class CosmeticsContentManager {
 			LoadedNameStyle style, LoadedBadge badge, LoadedRankPrefix rankPrefix, String capeResourcePath, String capeUrl) {
 	}
 
-	public record LoadedNameStyle(Mode mode, int leftColor, int rightColor, boolean bold, List<Integer> letterColors,
+	public record LoadedNameStyle(Mode mode, int leftColor, int rightColor, NameFormatting formatting, List<Integer> letterColors,
 			Float animationSpeed, Integer animationSteps, float gradientSpacing) {
 		public enum Mode {
 			INHERIT_RANK,
@@ -430,6 +431,9 @@ public final class CosmeticsContentManager {
 		Float gradientSpacing;
 		Float gradientFrequency;
 		boolean bold;
+		boolean italic;
+		boolean underline;
+		boolean strikethrough;
 
 		void normalize() {
 			mode = blankToNull(mode) == null ? "inherit_rank" : mode.trim();

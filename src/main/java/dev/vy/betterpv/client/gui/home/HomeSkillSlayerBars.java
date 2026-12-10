@@ -4,6 +4,7 @@ import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
+import dev.vy.betterpv.client.slayer.SlayerXpCalculator;
 import dev.vy.betterpv.client.util.LegacyChatFormatting;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
@@ -247,6 +248,9 @@ final class HomeSkillSlayerBars {
 		if (quest != null && quest.present()) {
 			lines.add(PvTooltip.Line.blank());
 			lines.add(PvTooltip.Line.title("Active Quest", accent));
+			if (quest.tier() == 5 && "wolf".equals(quest.typeId())) {
+				lines.add(PvTooltip.Line.of(SlayerXpCalculator.bossName(quest.typeId(), quest.tier()), accent));
+			}
 			lines.add(PvTooltip.Line.row("Tier", PvDraw.COLOR_MUTED, roman(quest.tier()), PvDraw.COLOR_TEXT));
 			lines.add(PvTooltip.Line.row(
 				"Boss",

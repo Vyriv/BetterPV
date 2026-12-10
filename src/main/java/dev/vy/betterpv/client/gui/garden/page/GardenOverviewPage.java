@@ -72,7 +72,7 @@ public final class GardenOverviewPage {
 				? snap.plotsUnlocked() + " / " + snap.plotsMax()
 				: "...",
 			lx, ly, lw, PvDraw.COLOR_TEXT) + 1;
-		ly = GardenUi.statLine(g, font, "Copper", FormatUtil.commas(snap.copper()), lx, ly, lw, COPPER) + 1;
+		ly = GardenUi.statLine(g, font, "Brass", FormatUtil.commas(snap.copper()), lx, ly, lw, COPPER) + 1;
 		ly = GardenUi.statLine(g, font, "Larva consumed", FormatUtil.commas(snap.larvaConsumed()),
 			lx, ly, lw, PvDraw.COLOR_TEXT) + 2;
 

@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.api;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -12,6 +13,7 @@ final class SessionAuthConnectionGate {
 	private boolean ready;
 	private long readyAt;
 	private boolean proofInProgress;
+	private CompletableFuture<Void> changed;
 
 	SessionAuthConnectionGate(LongSupplier clock) {
 		this.clock = clock;
@@ -21,6 +23,7 @@ final class SessionAuthConnectionGate {
 		generation++;
 		playListener = null;
 		ready = false;
+		signalWaiters();
 		return proofInProgress;
 	}
 
@@ -33,6 +36,7 @@ final class SessionAuthConnectionGate {
 		if (listener != null && listener == playListener) {
 			ready = true;
 			readyAt = clock.getAsLong() + SETTLE_NANOS;
+			signalWaiters();
 		}
 	}
 
@@ -44,6 +48,22 @@ final class SessionAuthConnectionGate {
 		return listener != null && listener == playListener && ready && clock.getAsLong() - readyAt >= 0L
 			? generation : -1L;
 	}
+
+	synchronized Readiness readiness() {
+		if (changed == null) changed = new CompletableFuture<>();
+		long remaining = ready ? readyAt - clock.getAsLong() : 0L;
+		return new Readiness(playListener == null ? -1L : generation, Math.max(0L, remaining), changed);
+	}
+
+	synchronized void signalWaiters() {
+		if (changed != null) {
+			var previous = changed;
+			changed = null;
+			previous.complete(null);
+		}
+	}
+
+	record Readiness(long playGeneration, long settlingNanos, CompletableFuture<Void> changed) {}
 
 	synchronized boolean beginProof(long expectedGeneration) {
 		if (expectedGeneration < 0L || generation != expectedGeneration || permit(playListener) < 0L || proofInProgress) return false;

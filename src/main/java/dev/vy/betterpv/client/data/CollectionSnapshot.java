@@ -288,6 +288,10 @@ public final class CollectionSnapshot {
 
 	public static CollectionSnapshot fromProfile(JsonObject profile, JsonObject members, UUID viewedUuid, String viewedName) {
 		HypixelCollectionsCache.awaitReady(8_000L);
+		return fromAvailableCatalog(profile, members, viewedUuid, viewedName);
+	}
+
+	public static CollectionSnapshot fromAvailableCatalog(JsonObject profile, JsonObject members, UUID viewedUuid, String viewedName) {
 		List<HypixelCollectionsCache.Category> categories = withBossCategory(HypixelCollectionsCache.categories());
 		String viewed = HypixelApiClient.undashed(viewedUuid);
 

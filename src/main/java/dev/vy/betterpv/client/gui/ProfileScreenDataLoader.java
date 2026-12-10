@@ -36,7 +36,6 @@ final class ProfileScreenDataLoader {
 	private boolean gardenFetchStarted;
 	private boolean gardenWeightFetchStarted;
 	private boolean museumFetchStarted;
-	private boolean usernameHistoryFetchStarted;
 	private boolean statusFetchStarted;
 	private boolean bingoFetchStarted;
 	private boolean bingoFetchInFlight;
@@ -54,7 +53,6 @@ final class ProfileScreenDataLoader {
 		this.bingoFetchStarted = false;
 		this.bingoFetchInFlight = false;
 		this.bingoRetryAtMs = 0L;
-		this.usernameHistoryFetchStarted = false;
 		this.statusFetchStarted = false;
 		this.playerRankFetchStarted = false;
 	}
@@ -106,7 +104,6 @@ final class ProfileScreenDataLoader {
 		if (this.screen.homePage().usernameHistory().state() == UsernameHistory.State.LOADING) {
 			return;
 		}
-		this.usernameHistoryFetchStarted = true;
 		this.screen.homePage().applyUsernameHistory(UsernameHistory.loading());
 		UUID uuid = this.screen.playerUuid();
 		int generation = this.screen.loadGeneration();
@@ -172,6 +169,23 @@ final class ProfileScreenDataLoader {
 					opt.get(),
 					HypixelApiClient.undashed(uuid)
 				));
+			});
+		});
+	}
+
+	void ensureSocialMedia() {
+		UUID uuid = this.screen.playerUuid();
+		if (uuid == null || this.screen.homeMiscPage().socialMediaLoading()) return;
+		this.screen.homeMiscPage().setSocialMediaLoading();
+		int generation = this.screen.loadGeneration();
+		HypixelApiClient.socialMedia(uuid).whenComplete((links, error) -> {
+			Minecraft client = Minecraft.getInstance();
+			if (client == null) return;
+			client.execute(() -> {
+				if (!stillCurrent(client, generation) || !uuid.equals(this.screen.playerUuid())) return;
+				this.screen.homeMiscPage().applySocialMedia(
+					error == null && links != null ? links.orElse(null) : null
+				);
 			});
 		});
 	}

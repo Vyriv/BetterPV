@@ -6,19 +6,19 @@ import dev.vy.betterpv.client.data.AuctionSnapshot;
 import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
+import dev.vy.betterpv.client.gui.VisibleRows;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.gui.nav.PvSubTab;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 /** Auction Stats / Sold / Bought for the profiled player. */
@@ -58,6 +58,10 @@ public final class AuctionPage {
 	private AuctionSnapshot.Listing hoveredListing;
 	private AuctionSnapshot.Bucket hoveredBucket;
 	private String viewedProfileId;
+	private List<AuctionSnapshot.Listing> activeSource;
+	private String activeProfileId;
+	private List<AuctionSnapshot.Listing> visibleActive = List.of();
+	private String activeSummary;
 	private boolean titleHovered;
 
 	public void apply(AuctionSnapshot snapshot, String profileId) {
@@ -151,12 +155,7 @@ public final class AuctionPage {
 		int innerW = leftW - PAD * 2;
 
 		PvDraw.text(g, font, Component.translatable("betterpv.auctions.active").getString(), cx, cy, PvDraw.COLOR_MUTED);
-		long activeCoins = 0L;
-		for (AuctionSnapshot.Listing listing : listings) {
-			activeCoins += listing.price();
-		}
-		String summary = listings.size() + " · " + FormatUtil.shortCoins(activeCoins);
-		PvDraw.textRight(g, font, summary, cx + innerW, cy, PvDraw.COLOR_TEXT);
+		PvDraw.textRight(g, font, this.activeSummary, cx + innerW, cy, PvDraw.COLOR_TEXT);
 		cy += font.lineHeight + 4;
 
 		this.listX = cx;
@@ -168,12 +167,11 @@ public final class AuctionPage {
 		this.scroll = Math.min(this.scroll, this.maxScroll);
 
 		g.enableScissor(cx, this.listTop, cx + innerW, this.listTop + this.listH);
-		int rowY = this.listTop - this.scroll;
-		for (AuctionSnapshot.Listing listing : listings) {
-			if (rowY + ROW_H >= this.listTop && rowY <= this.listTop + this.listH) {
-				drawCell(g, font, listing, AuctionSnapshot.Bucket.ACTIVE, cx, rowY, innerW, mouseX, mouseY);
-			}
-			rowY += ROW_H;
+		int first = VisibleRows.first(this.scroll, ROW_H, ROW_H);
+		int end = VisibleRows.end(this.scroll, this.listH, ROW_H, listings.size());
+		for (int i = first; i < end; i++) {
+			int rowY = this.listTop - this.scroll + i * ROW_H;
+			drawCell(g, font, listings.get(i), AuctionSnapshot.Bucket.ACTIVE, cx, rowY, innerW, mouseX, mouseY);
 		}
 		g.disableScissor();
 
@@ -192,18 +190,18 @@ public final class AuctionPage {
 	}
 
 	// Hypixel returns the player's listings across every profile; each one carries its profile_id.
-	private List<AuctionSnapshot.Listing> activeOnProfile() {
+	List<AuctionSnapshot.Listing> activeOnProfile() {
 		List<AuctionSnapshot.Listing> all = this.snapshot.active();
-		if (this.viewedProfileId == null || this.viewedProfileId.isBlank()) {
-			return all;
+		if (this.activeSource != all || !Objects.equals(this.activeProfileId, this.viewedProfileId)) {
+			this.activeSource = all;
+			this.activeProfileId = this.viewedProfileId;
+			this.visibleActive = this.viewedProfileId == null || this.viewedProfileId.isBlank() ? all
+				: all.stream().filter(listing -> !listing.profileKnown() || listing.onProfile(this.viewedProfileId)).toList();
+			long coins = 0L;
+			for (AuctionSnapshot.Listing listing : this.visibleActive) coins += listing.price();
+			this.activeSummary = this.visibleActive.size() + " · " + FormatUtil.shortCoins(coins);
 		}
-		List<AuctionSnapshot.Listing> out = new java.util.ArrayList<>(all.size());
-		for (AuctionSnapshot.Listing listing : all) {
-			if (!listing.profileKnown() || listing.onProfile(this.viewedProfileId)) {
-				out.add(listing);
-			}
-		}
-		return out;
+		return this.visibleActive;
 	}
 
 	private boolean otherProfile(AuctionSnapshot.Listing listing) {
@@ -413,14 +411,14 @@ public final class AuctionPage {
 
 		g.enableScissor(cx, this.listTop, cx + innerW, this.listTop + this.listH);
 		int rowY = this.listTop - this.scroll;
-		for (int i = 0; i < listings.size(); i++) {
+		int first = VisibleRows.first(this.scroll, ROW_H, ROW_H) * cols;
+		int end = Math.min(listings.size(), VisibleRows.end(this.scroll, this.listH, ROW_H, rows) * cols);
+		for (int i = first; i < end; i++) {
 			int col = i % cols;
 			int row = i / cols;
 			int cellX = cx + col * (cellW + COL_GAP);
 			int cellY = rowY + row * ROW_H;
-			if (cellY + ROW_H >= this.listTop && cellY <= this.listTop + this.listH) {
-				drawCell(g, font, listings.get(i), bucket, cellX, cellY, cellW, mouseX, mouseY);
-			}
+			drawCell(g, font, listings.get(i), bucket, cellX, cellY, cellW, mouseX, mouseY);
 		}
 		g.disableScissor();
 

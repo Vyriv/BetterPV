@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.vy.betterpv.BetterPV;
 import dev.vy.betterpv.client.api.BetterPVConfig;
-import dev.vy.betterpv.client.api.BetterPvSessionAuth;
 import dev.vy.betterpv.client.api.HypixelApiClient;
 import dev.vy.betterpv.client.api.ProfileFetcher;
 import dev.vy.betterpv.client.compat.PvProfileImcPublisher;
@@ -100,6 +99,10 @@ public final class ProfileViewerScreen extends Screen {
 	private float openPivotY;
 	private final ProfileScaleSlider scaleSlider = new ProfileScaleSlider();
 	private final TipEasterEgg tipEasterEgg = new TipEasterEgg(report -> Minecraft.getInstance().delayCrash(report));
+	private static final String DISCORD_FOOTER = "Join the Discord!";
+	private int discordFooterX;
+	private int discordFooterY;
+	private int discordFooterWidth;
 	private final SocialsMenu socialsMenu = new SocialsMenu(this::socialTarget, this::openExternalLink);
 	private final SearchHistoryMenu searchHistory = new SearchHistoryMenu(BetterPVConfig::searchHistory, this::openSearchedPlayer);
 	private boolean recordSearch;
@@ -109,6 +112,8 @@ public final class ProfileViewerScreen extends Screen {
 	private PvTab tab = PvTab.HOME;
 	private MuseumSort museumSort = MuseumSort.ALL;
 	private boolean fetchStarted;
+	private ProfileFetcher.ViewLoad profileLoad;
+	private ProfileFetcher.LoadedProfile appliedProfile;
 	private boolean dataReady;
 	private String loadCorrelationId;
 	private long loadStartedNanos;
@@ -233,19 +238,16 @@ public final class ProfileViewerScreen extends Screen {
 			return;
 		}
 		this.fetchStarted = true;
-		this.loadCorrelationId = UUID.randomUUID().toString();
-		this.loadStartedNanos = System.nanoTime();
-		this.firstVisibleLogged = false;
 		int generation = ++this.loadGeneration;
-		ProfileFetcher.prioritizeTab(this.tab);
+		ProfileFetcher.ViewLoad view = beginProfileLoad();
 		ProfileFetcher.addNetworthListener(this.networthListener);
-		ProfileFetcher.fetch(this.requestedName, this.preferredProfileId, updated -> {
+		ProfileFetcher.fetch(this.requestedName, this.dataReady ? this.profileId : this.preferredProfileId, view, updated -> {
 			Minecraft client = Minecraft.getInstance();
 			if (client == null) {
 				return;
 			}
 			client.execute(() -> {
-				if (client.gui.screen() != this || generation != this.loadGeneration) {
+				if (client.gui.screen() != this || generation != this.loadGeneration || !view.isOpen()) {
 					return;
 				}
 				if (updated == null || !updated.ok()) {
@@ -259,7 +261,7 @@ public final class ProfileViewerScreen extends Screen {
 				return;
 			}
 			client.execute(() -> {
-				if (client.gui.screen() != this || generation != this.loadGeneration) {
+				if (client.gui.screen() != this || generation != this.loadGeneration || !view.isOpen()) {
 					return;
 				}
 				ProfileFetcher.LoadedProfile displayed = loaded;
@@ -276,7 +278,6 @@ public final class ProfileViewerScreen extends Screen {
 				}
 				if (!displayed.ok()) {
 					BetterPV.LOGGER.warn("Profile fetch failed for {}: {}", this.requestedName, displayed.error());
-					BetterPvSessionAuth.notifyPlayerIfNeeded();
 					this.loadError = friendlyLoadError(displayed.error());
 					return;
 				}
@@ -284,6 +285,7 @@ public final class ProfileViewerScreen extends Screen {
 				PvProfileImcPublisher.publish(displayed);
 				applyLoadedProfile(displayed);
 				this.dataReady = true;
+				profileCoreApplied(view);
 				if (this.recordSearch && displayed.snapshot() != null) {
 					this.recordSearch = false;
 					BetterPVConfig.recordSearch(displayed.snapshot().playerUuid(), displayed.snapshot().playerName());
@@ -304,7 +306,8 @@ public final class ProfileViewerScreen extends Screen {
 			return;
 		}
 		client.execute(() -> {
-			if (client.gui.screen() != this || !this.dataReady) {
+			if (client.gui.screen() != this || !this.dataReady || this.profileLoad == null || !this.profileLoad.isOpen()
+				|| this.profilesRoot != updated.profilesRoot()) {
 				return;
 			}
 			if (this.playerUuid != null && updated.snapshot() != null
@@ -317,12 +320,30 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void removed() {
+		if (this.profileLoad != null) this.profileLoad.close();
+		this.bestiaryPage.clearSelection();
+		this.fetchStarted = false;
 		this.tipEasterEgg.reset();
 		this.socialsMenu.close();
 		this.searchHistory.close();
 		ProfileFetcher.removeNetworthListener(this.networthListener);
 		super.removed();
 	}
+
+	ProfileFetcher.ViewLoad beginProfileLoad() {
+		this.profileLoad = ProfileFetcher.beginView(this.tab);
+		this.loadCorrelationId = this.profileLoad.correlation();
+		this.loadStartedNanos = this.profileLoad.startedNanos();
+		this.firstVisibleLogged = true;
+		return this.profileLoad;
+	}
+
+	void profileCoreApplied(ProfileFetcher.ViewLoad view) {
+		this.firstVisibleLogged = false;
+		view.showCore();
+	}
+
+	ProfileFetcher.LoadedProfile appliedProfile() { return this.appliedProfile; }
 
 	void applyLoadedProfile(ProfileFetcher.LoadedProfile loaded) {
 		if (loaded == null) {
@@ -336,9 +357,16 @@ public final class ProfileViewerScreen extends Screen {
 			&& prevUuid.equals(nextUuid)
 			&& prevProfileId != null
 			&& prevProfileId.equals(nextProfileId);
+		var previous = sameIdentity ? this.appliedProfile : null;
+		this.appliedProfile = loaded;
+		if (!sameIdentity) {
+			this.dungeonPage.resetCalculator();
+		}
 
-		this.profileSelector.clearFooterNameCache();
-		this.homePage.applyLoaded(
+		if (previous == null || previous.profiles() != loaded.profiles()) this.profileSelector.clearFooterNameCache();
+		if (previous == null || previous.snapshot() != loaded.snapshot() || previous.armor() != loaded.armor()
+			|| previous.playerStats() != loaded.playerStats() || previous.networthNormal() != loaded.networthNormal()) {
+			this.homePage.applyLoaded(
 			loaded.snapshot(),
 			loaded.senither(),
 			loaded.lily(),
@@ -349,29 +377,46 @@ public final class ProfileViewerScreen extends Screen {
 			loaded.armor(),
 			loaded.playerStats(),
 			loaded.error()
-		);
-		this.homeMiscPage.reset();
-		this.homeMiscPage.apply(loaded.misc() == null ? MiscStatsSnapshot.empty() : loaded.misc());
-		this.homeMiscPage.setGuildClickHandler(this.dataLoader::ensureGuild);
-		this.homeRecordsPage.apply(loaded.misc());
-		this.homeEssencePage.apply(loaded.dungeons(), loaded.mining(), loaded.foraging(), loaded.crimson());
-		this.dungeonPage.apply(loaded.dungeons());
-		this.dungeonChestsPage.apply(loaded.dungeons());
-		this.inventoryPage.apply(loaded.inventories());
-		this.petsPage.apply(loaded.pets());
-		this.auctionPage.apply(loaded.auctions(), loaded.profileId());
-		this.collectionsPage.apply(loaded.collections());
-		this.gardenPage.apply(loaded.garden());
-		this.gardenPage.setPlayerStats(loaded.playerStats());
-		this.miningPage.apply(loaded.mining());
-		this.miningPage.setPlayerStats(loaded.playerStats());
-		this.foragingPage.apply(loaded.foraging());
-		this.fishingPage.apply(loaded.fishing(), loaded.bestiary());
-		this.crimsonPage.apply(loaded.crimson());
-		this.riftPage.apply(loaded.rift());
-		this.bestiaryPage.apply(loaded.bestiary());
-		this.eventsPage.apply(loaded.events());
-		if (loaded.museumMember() != null) {
+			);
+		}
+		if (prevUuid == null || !prevUuid.equals(nextUuid)) {
+			this.homeMiscPage.resetGuild();
+			this.homeMiscPage.resetSocialMedia();
+		}
+		if (previous == null || previous.misc() != loaded.misc()) {
+			this.homeMiscPage.reset();
+			this.homeMiscPage.apply(loaded.misc() == null ? MiscStatsSnapshot.empty() : loaded.misc());
+			this.homeMiscPage.setGuildClickHandler(this.dataLoader::ensureGuild);
+			this.homeMiscPage.setSocialClickHandler(this.dataLoader::ensureSocialMedia);
+			this.homeRecordsPage.apply(loaded.misc());
+		}
+		if (previous == null || previous.dungeons() != loaded.dungeons() || previous.mining() != loaded.mining()
+			|| previous.foraging() != loaded.foraging() || previous.crimson() != loaded.crimson()) {
+			this.homeEssencePage.apply(loaded.dungeons(), loaded.mining(), loaded.foraging(), loaded.crimson());
+		}
+		if (previous == null || previous.dungeons() != loaded.dungeons()) {
+			this.dungeonPage.apply(loaded.dungeons());
+			this.dungeonChestsPage.apply(loaded.dungeons());
+		}
+		if (previous == null || previous.inventories() != loaded.inventories()) this.inventoryPage.apply(loaded.inventories());
+		if (previous == null || previous.pets() != loaded.pets()) this.petsPage.apply(loaded.pets());
+		if (previous == null || previous.auctions() != loaded.auctions()) this.auctionPage.apply(loaded.auctions(), loaded.profileId());
+		if (previous == null || previous.collections() != loaded.collections()) this.collectionsPage.apply(loaded.collections());
+		if (previous == null || previous.garden() != loaded.garden()) this.gardenPage.apply(loaded.garden());
+		if (previous == null || previous.mining() != loaded.mining()) this.miningPage.apply(loaded.mining());
+		if (previous == null || previous.playerStats() != loaded.playerStats()) {
+			this.gardenPage.setPlayerStats(loaded.playerStats());
+			this.miningPage.setPlayerStats(loaded.playerStats());
+		}
+		if (previous == null || previous.foraging() != loaded.foraging()) this.foragingPage.apply(loaded.foraging());
+		if (previous == null || previous.fishing() != loaded.fishing() || previous.bestiary() != loaded.bestiary()) {
+			this.fishingPage.apply(loaded.fishing(), loaded.bestiary());
+		}
+		if (previous == null || previous.crimson() != loaded.crimson()) this.crimsonPage.apply(loaded.crimson());
+		if (previous == null || previous.rift() != loaded.rift()) this.riftPage.apply(loaded.rift());
+		if (previous == null || previous.bestiary() != loaded.bestiary()) this.bestiaryPage.apply(loaded.bestiary());
+		if (previous == null || previous.events() != loaded.events()) this.eventsPage.apply(loaded.events());
+		if (loaded.museumMember() != null && (previous == null || previous.museumMember() != loaded.museumMember())) {
 			this.museumPage.applyMuseum(loaded.museumMember());
 		} else if (!sameIdentity) {
 			this.museumPage.reset();
@@ -381,8 +426,10 @@ public final class ProfileViewerScreen extends Screen {
 		if (loaded.profilesRoot() != null) {
 			this.profilesRoot = loaded.profilesRoot();
 		}
-		String viewed = this.playerUuid == null ? "" : HypixelApiClient.undashed(this.playerUuid);
-		this.profileSelector.applyChoices(loaded.profiles(), viewed, this.homePage.playerName());
+		if (previous == null || previous.profiles() != loaded.profiles()) {
+			String viewed = this.playerUuid == null ? "" : HypixelApiClient.undashed(this.playerUuid);
+			this.profileSelector.applyChoices(loaded.profiles(), viewed, this.homePage.playerName());
+		}
 		if (!sameIdentity) {
 			this.dataLoader.resetForNewLoad();
 			if (loaded.museumMember() != null) {
@@ -421,10 +468,7 @@ public final class ProfileViewerScreen extends Screen {
 		int leftRoom = IconButtonBar.TAB + 4;
 		int tabsW = 8 + PvTab.values().length * (IconButtonBar.TAB + IconButtonBar.GAP);
 		int panelW = Math.min(Math.max(520, tabsW), Math.max(Math.max(420, tabsW), virtualWidth - 80 - leftRoom));
-		int contentH = this.homePage.preferredHeight(this.font, panelW - PAD * 2);
-		if (this.tab == PvTab.HOME && activeSub(PvSubTab.HOME_OVERVIEW) != PvSubTab.HOME_OVERVIEW) {
-			contentH = Math.max(contentH, 220);
-		}
+		int contentH = Math.max(220, this.homePage.preferredHeight(this.font, panelW - PAD * 2));
 		int maxPanelH = Math.max(200, virtualHeight - topRoom - 24);
 		int panelH = Math.min(maxPanelH, Math.max(200, contentH + PAD * 2));
 		int panelX = (virtualWidth - panelW) / 2 + leftRoom / 2;
@@ -574,6 +618,7 @@ public final class ProfileViewerScreen extends Screen {
 				this.profileSelector.footerY(),
 				mouseX, mouseY
 			);
+			renderDiscordFooter(graphics, mouseX, mouseY);
 			if (this.playerSearchErrorUntilMs > System.currentTimeMillis() && !this.playerSearchError.isBlank()) {
 				PvDraw.text(
 					graphics, this.font, this.playerSearchError,
@@ -625,7 +670,8 @@ public final class ProfileViewerScreen extends Screen {
 			);
 
 			if (dungeonOverview()) {
-				this.dungeonPage.renderOverlay(graphics, this.font, this.width, this.height, bodyMouseX, bodyMouseY);
+				this.dungeonPage.renderOverlay(graphics, this.font, this.width, this.height,
+					this.scaleViewport.effectiveScale(), bodyMouseX, bodyMouseY);
 			} else if (this.tab == PvTab.HOME && activeSub(PvSubTab.HOME_OVERVIEW) == PvSubTab.HOME_OVERVIEW) {
 				this.homePage.renderSlayerOverlay(graphics, this.font, this.width, this.height, bodyMouseX, bodyMouseY);
 			} else if (this.tab.isInventorySplit()) {
@@ -767,6 +813,7 @@ public final class ProfileViewerScreen extends Screen {
 						this.dungeonPage.blurField();
 					}
 					this.homePage.forceCloseSbLevelOverlay();
+					if (this.tab == PvTab.BESTIARY && t != PvTab.BESTIARY) this.bestiaryPage.clearSelection();
 					this.tab = t;
 					ProfileFetcher.prioritizeTab(t);
 				}));
@@ -872,7 +919,6 @@ public final class ProfileViewerScreen extends Screen {
 				this.dungeonPage.blurField();
 				this.bestiaryLayout.render(
 					g, this.font, this.bestiaryPage, this.inventoryBar, this.inventorySearch,
-					this.inventorySearchQuery, this.width, this.height,
 					x, y, w, h, mouseX, mouseY, delta
 				);
 			}
@@ -962,6 +1008,24 @@ public final class ProfileViewerScreen extends Screen {
 	static boolean isDirectionalKey(int key) {
 		return key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_LEFT
 			|| key == InputConstants.KEY_DOWN || key == InputConstants.KEY_UP;
+	}
+
+	private void renderDiscordFooter(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		int left = this.socialsMenu.labelRight() + PAD;
+		int right = this.playerSearch == null ? left : this.playerSearch.getX() - PAD;
+		int width = this.font.width(DISCORD_FOOTER);
+		this.discordFooterWidth = right - left >= width ? width : 0;
+		if (this.discordFooterWidth == 0) return;
+		this.discordFooterX = left + (right - left - width) / 2;
+		this.discordFooterY = this.profileSelector.footerY();
+		var label = Component.literal(DISCORD_FOOTER).withColor(PvDraw.COLOR_ACCENT & 0xFFFFFF);
+		if (discordFooterHit(mouseX, mouseY)) label.withStyle(style -> style.withUnderlined(true));
+		PvDraw.text(graphics, this.font, label, this.discordFooterX, this.discordFooterY);
+	}
+
+	private boolean discordFooterHit(double x, double y) {
+		return this.discordFooterWidth > 0 && x >= this.discordFooterX && x < this.discordFooterX + this.discordFooterWidth
+			&& y >= this.discordFooterY && y < this.discordFooterY + this.font.lineHeight;
 	}
 
 	private void positionPlayerSearch(GuiGraphicsExtractor g, int panelX, int panelY, int panelW, int panelH) {
@@ -1082,6 +1146,13 @@ public final class ProfileViewerScreen extends Screen {
 			return true;
 		}
 		if (this.profileSelector.mouseClicked(mx, my)) {
+			return true;
+		}
+		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && discordFooterHit(mx, my)) {
+			openExternalLink(dev.vy.betterpv.client.VyaddonsUpdateChecker.DISCORD_URL);
+			return true;
+		}
+		if (this.tab == PvTab.BESTIARY && click.button() == InputConstants.MOUSE_BUTTON_LEFT && this.bestiaryPage.mouseClicked(mx, my, click.x(), click.y())) {
 			return true;
 		}
 		if (routePageClick(mx, my)) {
@@ -1272,7 +1343,6 @@ public final class ProfileViewerScreen extends Screen {
 				mouseX, mouseY, scrollY, activeSub(PvSubTab.CRIMSON_OVERVIEW));
 			case RIFT -> this.riftPage.mouseScrolled(
 				mouseX, mouseY, scrollY, activeSub(PvSubTab.RIFT_OVERVIEW));
-			case BESTIARY -> this.bestiaryPage.mouseScrolled(mouseX, mouseY, scrollY);
 			case FISHING -> activeSub(PvSubTab.FISHING_MAIN) != PvSubTab.FISHING_TROPHIES
 				&& this.fishingPage.mouseScrolled(mouseX, mouseY, scrollY);
 			case EVENTS -> this.eventsPage.mouseScrolled(
@@ -1409,7 +1479,7 @@ public final class ProfileViewerScreen extends Screen {
 	}
 
 	boolean isLoadGeneration(int generation) {
-		return generation == this.loadGeneration;
+		return generation == this.loadGeneration && this.profileLoad != null && this.profileLoad.isOpen();
 	}
 
 	void setDataReady(boolean ready) {

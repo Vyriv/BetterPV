@@ -10,8 +10,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -27,11 +27,12 @@ public final class VyrivPriceCache {
 		return t;
 	});
 
-	private static volatile Map<String, Double> prices = Map.of();
-	/** Bazaar-only unit prices (preferred for sack / material valuation). */
-	private static volatile Map<String, Double> bazaarPrices = Map.of();
-	private static volatile boolean ready;
-	private static volatile long lastSuccessfulRefreshMillis;
+	public record Snapshot(Map<String, Double> prices, Map<String, Double> bazaar, long refreshedAt, long revision) {
+		public Snapshot { prices = Map.copyOf(prices); bazaar = Map.copyOf(bazaar); }
+	}
+	private static volatile Snapshot snapshot = new Snapshot(Map.of(), Map.of(), 0L, 0L);
+
+	public static Snapshot snapshot() { return snapshot; }
 
 	private VyrivPriceCache() {
 	}
@@ -42,26 +43,7 @@ public final class VyrivPriceCache {
 	}
 
 	public static boolean isReady() {
-		return ready && !prices.isEmpty();
-	}
-
-	public static long lastSuccessfulRefreshMillis() {
-		return lastSuccessfulRefreshMillis;
-	}
-
-	public static Double get(String itemId) {
-		if (itemId == null || itemId.isBlank()) {
-			return null;
-		}
-		return prices.get(itemId.toUpperCase(java.util.Locale.ROOT));
-	}
-
-	/** Instant / bazaar sell-side price only. Never AH LBIN. */
-	public static Double getBazaar(String itemId) {
-		if (itemId == null || itemId.isBlank()) {
-			return null;
-		}
-		return bazaarPrices.get(itemId.toUpperCase(java.util.Locale.ROOT));
+		return !snapshot.prices().isEmpty();
 	}
 
 	private static void refreshSafely() {
@@ -79,16 +61,14 @@ public final class VyrivPriceCache {
 			throw new IOException("Vyriv prices HTTP " + response.statusCode());
 		}
 		JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
-		Map<String, Double> next = new ConcurrentHashMap<>();
-		Map<String, Double> nextBazaar = new ConcurrentHashMap<>();
+		Map<String, Double> next = new HashMap<>();
+		Map<String, Double> nextBazaar = new HashMap<>();
 		// Bazaar first so materials use IB/sell. AH LBIN must not stomp sack prices.
 		loadBazaar(root.getAsJsonObject("bazaar"), next, nextBazaar);
 		loadAuctionHouse(root.getAsJsonObject("auction_house"), next);
 		if (!next.isEmpty()) {
-			prices = Map.copyOf(next);
-			bazaarPrices = Map.copyOf(nextBazaar);
-			lastSuccessfulRefreshMillis = System.currentTimeMillis();
-			ready = true;
+			snapshot = new Snapshot(next, nextBazaar, System.currentTimeMillis(), snapshot.revision() + 1L);
+			ItemPricer.pricesPublished();
 			BetterPV.LOGGER.info("Loaded {} Vyriv price entries ({} bazaar)", next.size(), nextBazaar.size());
 		}
 	}

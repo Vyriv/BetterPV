@@ -17,7 +17,5 @@
 		{ "id": "m7", "label": "M7", "mode": "master", "floor": 7, "base": 300000, "unlock_cata": 36 }
 	],
 	"hecatomb_s_plus": [0, 0.0056, 0.0072, 0.0088, 0.0104, 0.012, 0.0136, 0.0152, 0.0168, 0.0184, 0.02],
-	"expert_ring_bonus": 0.1,
-	"experienced_floor_bonus": 0.5,
-	"experienced_floor_min_completions": 5
+	"expert_ring_bonus": 0.1
 }

@@ -2,6 +2,26 @@
 build/
 dist/
 run/
+# Guard against accidentally copying launch profiles or DevAuth state into the checkout.
+.run/
+.dev-auth-neo/
+BetterPV-dev/
+pgdata/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+client-truststore
+credentials.*
+secrets.*
+hypixel-key.txt
+microsoft_accounts.json
+launcher_accounts.json
+/logs/
 out/
 *.iml
 .idea/
@@ -27,5 +47,5 @@ tmp_heads/
 assets/minecraft/lang/
 .vscode/
 
-# Public licensing files must remain visible even with local Markdown excludes.
-!THIRD_PARTY_NOTICES.md
+# Local tests, fixtures and benchmarks
+/src/test/

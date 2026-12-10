@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.api.HypixelApiClient;
 import dev.vy.betterpv.client.cosmetics.CosmeticRenderer;
+import dev.vy.betterpv.client.cosmetics.NameFormatting;
 import dev.vy.betterpv.client.cosmetics.PlayerCustomizationRegistry;
 import dev.vy.betterpv.client.data.BossCollections;
 import dev.vy.betterpv.client.data.CollectionSnapshot;
@@ -36,6 +37,10 @@ public final class CollectionsListPage {
 	private final CollectionDetailView detail = new CollectionDetailView();
 	private final int[] board = new int[4];
 	private CollectionSnapshot snapshot;
+	private List<HypixelCollectionsCache.Category> layoutCategories;
+	private BoardLayout boardLayout;
+	private int layoutWidth;
+	private int layoutHeight;
 	private List<PvTooltip.Line> hoverTip = List.of();
 
 	public void reset(CollectionSnapshot snapshot) {
@@ -159,7 +164,13 @@ public final class CollectionsListPage {
 			return;
 		}
 
-		BoardLayout layout = layoutBoard(categories, w, h);
+		if (this.layoutCategories != categories || this.layoutWidth != w || this.layoutHeight != h) {
+			this.layoutCategories = categories;
+			this.layoutWidth = w;
+			this.layoutHeight = h;
+			this.boardLayout = layoutBoard(categories, w, h);
+		}
+		BoardLayout layout = this.boardLayout;
 		int slot = layout.slot;
 		int icon = layout.icon;
 		int gap = layout.gap;
@@ -332,11 +343,17 @@ public final class CollectionsListPage {
 
 		JsonObject rankPlayer = snapshot.playerRank(member.uuid());
 		if (rankPlayer != null) {
-			return HypixelRanks.nameSpans(name, rankPlayer);
+			List<PvTooltip.Span> spans = HypixelRanks.nameSpans(name, rankPlayer);
+			if (custom != null && custom.nameFormatting().hasAdditionalFormatting()) {
+				PvTooltip.Span last = spans.getLast();
+				spans.set(spans.size() - 1, formattedNameSpan(last.text(), last.color(), last.bold(), custom.nameFormatting()));
+			}
+			return spans;
 		}
 
 		boolean viewed = member.uuid().equals(snapshot.viewedUuid());
-		return List.of(PvTooltip.Span.bold(name, viewed ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT));
+		int color = viewed ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_TEXT;
+		return List.of(custom == null ? PvTooltip.Span.bold(name, color) : formattedNameSpan(name, color, true, custom.nameFormatting()));
 	}
 
 	private static PlayerCustomizationRegistry.PlayerCustomization findCosmetics(
@@ -363,7 +380,7 @@ public final class CollectionsListPage {
 		String content = custom.displayName(name == null ? "" : name);
 		int[] codePoints = content.codePoints().toArray();
 		List<PvTooltip.Span> spans = new ArrayList<>(codePoints.length + 2);
-		boolean bold = custom.nameBold();
+		NameFormatting formatting = custom.nameFormatting();
 		List<Integer> letters = custom.nameLetterColors();
 		PlayerCustomizationRegistry.NameColors colors = custom.nameColors();
 
@@ -373,7 +390,9 @@ public final class CollectionsListPage {
 			if (custom.nameRankPrefix().colors() != null) {
 				prefixColor = custom.nameRankPrefix().colors().left();
 			}
-			spans.add(new PvTooltip.Span(label + " ", 0xFF000000 | (prefixColor & 0xFFFFFF), bold));
+			int color = 0xFF000000 | (prefixColor & 0xFFFFFF);
+			spans.add(custom.nameRankPrefix().copyName() ? formattedNameSpan(label + " ", color, false, formatting)
+				: new PvTooltip.Span(label + " ", color, formatting.bold()));
 		}
 
 		if (codePoints.length == 0) {
@@ -397,11 +416,7 @@ public final class CollectionsListPage {
 			} else {
 				rgb = PvDraw.COLOR_TEXT;
 			}
-			spans.add(new PvTooltip.Span(
-				new String(codePoints, i, 1),
-				0xFF000000 | (rgb & 0xFFFFFF),
-				bold
-			));
+			spans.add(formattedNameSpan(new String(codePoints, i, 1), 0xFF000000 | (rgb & 0xFFFFFF), false, formatting));
 		}
 
 		if (custom.hasBadge() && custom.nameBadge() != null) {
@@ -413,6 +428,11 @@ public final class CollectionsListPage {
 			));
 		}
 		return spans;
+	}
+
+	private static PvTooltip.Span formattedNameSpan(String text, int color, boolean bold, NameFormatting formatting) {
+		return new PvTooltip.Span(text, color, bold || formatting.bold(), formatting.italic(), false,
+			formatting.underline(), formatting.strikethrough());
 	}
 
 	private static int lerpRgb(int left, int right, float t) {

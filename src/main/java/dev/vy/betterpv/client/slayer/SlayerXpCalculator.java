@@ -70,13 +70,14 @@ public final class SlayerXpCalculator {
 			limit = Math.min(limit, bossXp.size());
 		}
 		for (int i = 0; i < limit; i++) {
-			float baseXp = bossXp != null && i < bossXp.size() ? bossXp.get(i).getAsFloat() : 0F;
+			int cost = baseQuestCost(i + 1);
+			float baseXp = bossXp == null ? 0F : bossXp.get(i).getAsFloat();
 			float perBoss = (float) (baseXp * xpMult);
 			long bosses = 0L;
 			if (needXp > 0F && perBoss > 0F) {
 				bosses = (long) Math.ceil(needXp / perBoss);
 			}
-			long coins = Math.round(bosses * QUEST_COSTS[i] * priceMult);
+			long coins = Math.round(bosses * cost * priceMult);
 			lines.add(new TierLine(i + 1, bosses, coins, tierColor(i)));
 		}
 		return new Result(
@@ -90,6 +91,10 @@ public final class SlayerXpCalculator {
 			List.copyOf(lines),
 			used
 		);
+	}
+
+	public static String bossName(String slayerId, int tier) {
+		return tier == 5 && "wolf".equalsIgnoreCase(slayerId) ? "Packmaster Soul" : bossName(slayerId);
 	}
 
 	public static String bossName(String slayerId) {

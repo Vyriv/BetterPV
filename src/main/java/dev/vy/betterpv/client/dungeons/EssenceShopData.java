@@ -282,13 +282,6 @@ public final class EssenceShopData {
 	}
 
 	private static long essenceBalance(JsonObject member, String type) {
-		JsonObject currencies = Leveling.obj(member == null ? null : member.get("currencies"));
-		JsonObject essence = currencies == null ? null : Leveling.obj(currencies.get("essence"));
-		JsonObject typed = essence == null ? null : Leveling.obj(essence.get(type));
-		if (typed == null) {
-			return 0L;
-		}
-		Float current = Leveling.num(typed.get("current"));
-		return current == null ? 0L : Math.round(current);
+		return dev.vy.betterpv.client.data.EssenceBalances.balance(member, type);
 	}
 }

@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.data.MinionCosts;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.SkyBlockStats;
-import dev.vy.betterpv.client.gui.SkyBlockSymbols;
+import dev.vy.betterpv.client.data.SkyBlockSymbols;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.price.HypixelItemsCache;

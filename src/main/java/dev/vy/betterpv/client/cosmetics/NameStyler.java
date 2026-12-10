@@ -26,6 +26,8 @@ public final class NameStyler {
 	private static final float THROTTLED_ANIMATION_FPS = 15.0F;
 	private static final long UNCACHED_FRAME = Long.MAX_VALUE;
 	private static final Pattern TRAILING_BRACKET_PREFIX = Pattern.compile("(\\[[^\\]]+])(\\s*)$");
+	private static final Pattern LEGACY_STYLE_CODE = Pattern.compile("§x(?:§[0-9a-f]){6}|§[0-9a-fklmnor]", Pattern.CASE_INSENSITIVE);
+	private static final String LEGACY_FORMAT_CODES = "klmno";
 	/** SkyBlock tab/chat level tags like [435] or [1,234] - never treat these as Hypixel ranks. */
 	private static final Pattern SKYBLOCK_LEVEL_INNER = Pattern.compile("^\\d[\\d,]*$");
 	/** Dungeon class tags like [M]/[T]/[H]/[B]/[A] - keep next to the name. */
@@ -180,7 +182,7 @@ public final class NameStyler {
 	}
 
 	public static String decorateFontText(String raw) {
-		if (raw == null || raw.isEmpty()) return raw;
+		if (raw == null || raw.isEmpty() || !CosmeticRenderer.active()) return raw;
 		checkRegistryVersion();
 		NameStyleMatcher.Index matcher = PlayerCustomizationRegistry.fontNameMatcher();
 		if (matcher.isEmpty() || !NameStyleMatcher.containsCandidate(raw, matcher)) return raw;
@@ -192,7 +194,7 @@ public final class NameStyler {
 	}
 
 	public static FormattedText decorateFontText(FormattedText text) {
-		if (text == null) return null;
+		if (text == null || !CosmeticRenderer.active()) return text;
 		checkRegistryVersion();
 		NameStyleMatcher.Index matcher = PlayerCustomizationRegistry.fontNameMatcher();
 		if (matcher.isEmpty()) return text;
@@ -208,13 +210,17 @@ public final class NameStyler {
 	}
 
 	public static FormattedCharSequence decorateFontText(FormattedCharSequence text) {
-		if (text == null) return null;
+		if (text == null || !CosmeticRenderer.active()) return text;
 		checkRegistryVersion();
 		NameStyleMatcher.Index matcher = PlayerCustomizationRegistry.fontNameMatcher();
 		if (matcher.isEmpty()) return text;
 
-		OrderedTextSourceData source = orderedTextSource(text);
-		if (!NameStyleMatcher.containsCandidate(source.plain, matcher)) return text;
+		StringBuilder plain = new StringBuilder();
+		text.accept((index, style, codePoint) -> {
+			plain.appendCodePoint(codePoint);
+			return true;
+		});
+		if (!NameStyleMatcher.containsCandidate(plain.toString(), matcher)) return text;
 
 		FormattedCharSequence styled = text;
 		if (hasChatHeaderStyles()) styled = applyChatHeaderToOrderedText(styled);
@@ -390,6 +396,7 @@ public final class NameStyler {
 				output.append(toLegacyStyledName(displayText, customization));
 			}
 
+			index = match.index() + match.matchedName().length();
 			if (kind.includeBadges && customization.hasBadge()
 				&& !hasPlainBadgeImmediatelyAfter(raw, match.index() + match.matchedName().length(), customization.nameBadge().label())
 				&& !(kind.terminalBadgesOnly && hasPlainVisibleContentAfter(raw, match.index() + match.matchedName().length()))) {
@@ -398,7 +405,9 @@ public final class NameStyler {
 				if (customization.nameBadge().bold()) output.append('§').append('l');
 				output.append(customization.nameBadge().label());
 			}
-			index = match.index() + match.matchedName().length();
+			if (customization.nameFormatting().any() && index < raw.length()) {
+				restoreLegacyStyle(output, raw, index);
+			}
 		}
 		output.append(raw.substring(index));
 		return output.toString();
@@ -482,11 +491,11 @@ public final class NameStyler {
 				}
 
 				if (rankReplacement.copyName()) {
-					Style combinedBase = applyCustomNameStyle(match.baseStyle, match.customization);
+					Style combinedBase = match.baseStyle;
 					if (match.customization.nameRankPrefix().bold()) {
 						combinedBase = combinedBase.withBold(true);
 					}
-					if (kind.replaceMatchedName || match.hasExplicitNameColors || match.customization.nameBold()) {
+					if (kind.replaceMatchedName || match.hasExplicitNameColors || match.customization.nameFormatting().any()) {
 						rebuilt.append(cachedGradient(rankReplacement.replacement() + displayName, match.customization, combinedBase, animationTime));
 					} else {
 						rebuilt.append(Component.literal(rankReplacement.replacement()).setStyle(combinedBase));
@@ -494,30 +503,15 @@ public final class NameStyler {
 					}
 				} else {
 					rebuilt.append(styledRankPrefix(rankReplacement.replacement(), match.customization, match.baseStyle, animationTime));
-					Component styledName;
-					if (kind.replaceMatchedName) {
-						styledName = cachedGradient(displayName, match.customization, match.baseStyle, animationTime);
-					} else if (match.hasExplicitNameColors) {
-						styledName = cachedGradient(match.content, match.customization, match.baseStyle, animationTime);
-					} else {
-						styledName = buildOriginalRangeComponent(source.runs, match.start, match.end);
-					}
-					rebuilt.append(styledName);
+					appendName(rebuilt, source.runs, match, kind, displayName, animationTime);
 				}
 			} else {
 				if (match.start > currentIndex) {
 					appendOriginalRange(rebuilt, source.runs, currentIndex, match.start);
 				}
 
-				Component styledName;
-				if (kind.replaceMatchedName) {
-					styledName = cachedGradient(match.customization.displayName(match.content), match.customization, match.baseStyle, animationTime);
-				} else if (match.hasExplicitNameColors) {
-					styledName = cachedGradient(match.content, match.customization, match.baseStyle, animationTime);
-				} else {
-					styledName = buildOriginalRangeComponent(source.runs, match.start, match.end);
-				}
-				rebuilt.append(styledName);
+				String displayName = kind.replaceMatchedName ? match.customization.displayName(match.content) : match.content;
+				appendName(rebuilt, source.runs, match, kind, displayName, animationTime);
 			}
 
 			if (kind.includeBadges && match.hasBadge && !match.hasBadgeAlready && !match.hasTrailingContent) {
@@ -532,8 +526,17 @@ public final class NameStyler {
 		return rebuilt;
 	}
 
+	private static void appendName(MutableComponent target, List<StyledRun> runs, ResolvedOrderedMatch match,
+			TransformKind kind, String displayName, double animationTime) {
+		if (kind.replaceMatchedName || match.hasExplicitNameColors) {
+			target.append(cachedGradient(displayName, match.customization, match.baseStyle, animationTime));
+		} else {
+			appendOriginalRange(target, runs, match.start, match.end, match.customization.nameFormatting());
+		}
+	}
+
 	private static Component cachedGradient(String content, PlayerCustomizationRegistry.PlayerCustomization customization, Style baseStyle, double animationTime) {
-		Style effectiveBaseStyle = applyCustomNameStyle(baseStyle, customization);
+		Style effectiveBaseStyle = customization.nameFormatting().applyTo(baseStyle);
 		if (customization.nameColors() != null) {
 			if (!customization.animatedGradient()) {
 				return staticGradientText(content, customization.nameColors(), effectiveBaseStyle);
@@ -737,10 +740,6 @@ public final class NameStyler {
 		return built;
 	}
 
-	private static Style applyCustomNameStyle(Style style, PlayerCustomizationRegistry.PlayerCustomization customization) {
-		return customization.nameBold() ? style.withBold(true) : style;
-	}
-
 	private static AnimatedGradientStyle resolveAnimatedGradientStyle(PlayerCustomizationRegistry.PlayerCustomization customization) {
 		PlayerCustomizationRegistry.NameColors colors = customization.nameColors();
 		if (colors == null || !customization.animatedGradient()) return null;
@@ -864,13 +863,17 @@ public final class NameStyler {
 	}
 
 	private static void appendOriginalRange(MutableComponent target, List<StyledRun> runs, int start, int end) {
+		appendOriginalRange(target, runs, start, end, NameFormatting.NONE);
+	}
+
+	private static void appendOriginalRange(MutableComponent target, List<StyledRun> runs, int start, int end, NameFormatting formatting) {
 		if (start >= end) return;
 		for (StyledRun run : runs) {
 			if (run.end <= start || run.start >= end) continue;
 			int localStart = Math.max(0, start - run.start);
 			int localEnd = Math.min(run.content.length(), end - run.start);
 			if (localStart < localEnd) {
-				target.append(Component.literal(run.content.substring(localStart, localEnd)).setStyle(run.style));
+				target.append(Component.literal(run.content.substring(localStart, localEnd)).setStyle(formatting.applyTo(run.style)));
 			}
 		}
 	}
@@ -932,9 +935,10 @@ public final class NameStyler {
 	}
 
 	private static String toLegacyStyledName(String content, PlayerCustomizationRegistry.PlayerCustomization customization) {
+		NameFormatting formatting = customization.nameFormatting();
 		if (customization.nameColors() == null && customization.nameLetterColors().isEmpty()) {
 			StringBuilder output = new StringBuilder();
-			if (customization.nameBold()) output.append('§').append('l');
+			formatting.appendLegacyCodes(output);
 			output.append(content);
 			return output.toString();
 		}
@@ -956,10 +960,35 @@ public final class NameStyler {
 				color = gradientLoopColor(colors.left(), colors.right(), progress);
 			}
 			output.append(buildLegacyHexColorCode(color));
-			if (customization.nameBold()) output.append('§').append('l');
+			formatting.appendLegacyCodes(output);
 			output.appendCodePoint(codePoints[i]);
 		}
 		return output.toString();
+	}
+
+	private static void restoreLegacyStyle(StringBuilder output, String source, int end) {
+		Matcher matcher = LEGACY_STYLE_CODE.matcher(source).region(0, end);
+		int colorStart = -1;
+		int colorEnd = -1;
+		int formats = 0;
+		while (matcher.find()) {
+			char code = Character.toLowerCase(source.charAt(matcher.start() + 1));
+			int format = LEGACY_FORMAT_CODES.indexOf(code);
+			if (format >= 0) {
+				formats |= 1 << format;
+			} else {
+				colorStart = matcher.start();
+				colorEnd = matcher.end();
+				formats = 0;
+			}
+		}
+		output.append("§r");
+		if (colorStart >= 0 && Character.toLowerCase(source.charAt(colorStart + 1)) != 'r') {
+			output.append(source, colorStart, colorEnd);
+		}
+		for (int i = 0; i < LEGACY_FORMAT_CODES.length(); i++) {
+			if ((formats & (1 << i)) != 0) output.append('§').append(LEGACY_FORMAT_CODES.charAt(i));
+		}
 	}
 
 	private static String buildLegacyHexColorCode(int color) {

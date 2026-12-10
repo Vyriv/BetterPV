@@ -3,7 +3,7 @@ package dev.vy.betterpv.client.networth;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.vy.betterpv.client.gui.SkyBlockSymbols;
+import dev.vy.betterpv.client.data.SkyBlockSymbols;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -13,68 +13,56 @@ import java.util.Locale;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtException;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 
 /** Uncached gzip/NBT inventory decode and text flattening. */
 final class NbtInventoryCodec {
+	private static final int MAX_ENCODED_CHARS = 8 * 1024 * 1024;
+	private static final long MAX_NBT_HEAP_BYTES = 32L * 1024 * 1024;
+
 	private NbtInventoryCodec() {
 	}
 
 	static List<InventoryDecoder.Stack> decodeKeepingEmptyUncached(String encoded, int minSlots) throws IOException {
-		byte[] bytes = Base64.getDecoder().decode(encoded);
-		try (ByteArrayInputStream input = new ByteArrayInputStream(bytes)) {
-			CompoundTag root = NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap());
-			if (root == null) {
-				return List.of();
-			}
-			Tag itemsTag = root.get("i");
-			if (!(itemsTag instanceof ListTag items)) {
-				InventoryDecoder.Stack bare = fromBareAttributes(root);
-				return bare == null ? List.of() : List.of(bare);
-			}
-			List<InventoryDecoder.Stack> out = new ArrayList<>();
-			int size = Math.max(minSlots, items.size());
-			for (int i = 0; i < size; i++) {
-				if (i >= items.size()) {
-					out.add(null);
-					continue;
-				}
-				Tag child = items.get(i);
-				if (!(child instanceof CompoundTag compound) || compound.isEmpty()) {
-					out.add(null);
-					continue;
-				}
-				out.add(fromSlot(compound));
-			}
-			return out;
-		}
+		return decodeSlots(encoded, minSlots, true);
 	}
 
 	static List<InventoryDecoder.Stack> decodeUncached(String encoded) throws IOException {
+		return decodeSlots(encoded, 0, false);
+	}
+
+	private static List<InventoryDecoder.Stack> decodeSlots(String encoded, int minSlots, boolean keepEmpty) throws IOException {
+		CompoundTag root = readInventory(encoded, MAX_NBT_HEAP_BYTES);
+		if (root == null) {
+			return List.of();
+		}
+		Tag itemsTag = root.get("i");
+		if (!(itemsTag instanceof ListTag items)) {
+			InventoryDecoder.Stack bare = fromBareAttributes(root);
+			return bare == null ? List.of() : List.of(bare);
+		}
+		List<InventoryDecoder.Stack> out = new ArrayList<>();
+		int size = items.size();
+		for (int i = 0; i < size; i++) {
+			Tag child = items.get(i);
+			InventoryDecoder.Stack stack = child instanceof CompoundTag slot && !slot.isEmpty() ? fromSlot(slot) : null;
+			if (stack != null || keepEmpty) {
+				out.add(stack);
+			}
+		}
+		while (out.size() < minSlots) out.add(null);
+		return out;
+	}
+
+	static CompoundTag readInventory(String encoded, long heapQuota) throws IOException {
+		if (encoded.length() > MAX_ENCODED_CHARS) throw new IOException("Inventory payload is too large");
 		byte[] bytes = Base64.getDecoder().decode(encoded);
 		try (ByteArrayInputStream input = new ByteArrayInputStream(bytes)) {
-			CompoundTag root = NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap());
-			if (root == null) {
-				return List.of();
-			}
-			Tag itemsTag = root.get("i");
-			if (!(itemsTag instanceof ListTag items)) {
-				InventoryDecoder.Stack bare = fromBareAttributes(root);
-				return bare == null ? List.of() : List.of(bare);
-			}
-			List<InventoryDecoder.Stack> out = new ArrayList<>();
-			for (int i = 0; i < items.size(); i++) {
-				Tag child = items.get(i);
-				if (!(child instanceof CompoundTag compound) || compound.isEmpty()) {
-					continue;
-				}
-				InventoryDecoder.Stack stack = fromSlot(compound);
-				if (stack != null) {
-					out.add(stack);
-				}
-			}
-			return out;
+			return NbtIo.readCompressed(input, NbtAccounter.create(heapQuota));
+		} catch (NbtException e) {
+			throw new IOException("Invalid inventory NBT", e);
 		}
 	}
 

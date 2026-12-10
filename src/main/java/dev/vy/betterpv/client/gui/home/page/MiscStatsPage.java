@@ -1,6 +1,5 @@
 package dev.vy.betterpv.client.gui.home.page;
 
-import static dev.vy.betterpv.client.gui.home.HomeUi.DISABLED;
 import static dev.vy.betterpv.client.gui.home.HomeUi.ENABLED;
 import static dev.vy.betterpv.client.gui.home.HomeUi.FLIP_MS;
 import static dev.vy.betterpv.client.gui.home.HomeUi.GAP;
@@ -12,7 +11,6 @@ import static dev.vy.betterpv.client.gui.home.HomeUi.HEADER_KILLS;
 import static dev.vy.betterpv.client.gui.home.HomeUi.HEADER_PETS;
 import static dev.vy.betterpv.client.gui.home.HomeUi.HEADER_PROFILE;
 import static dev.vy.betterpv.client.gui.home.HomeUi.HEADER_SECTION;
-import static dev.vy.betterpv.client.gui.home.HomeUi.ITEM_SLOT_BG;
 import static dev.vy.betterpv.client.gui.home.HomeUi.PAD;
 import static dev.vy.betterpv.client.gui.home.HomeUi.PANEL_HOVER;
 import static dev.vy.betterpv.client.gui.home.HomeUi.SEP_GAP;
@@ -32,8 +30,8 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -41,8 +39,14 @@ import net.minecraft.world.item.Items;
  * Home → Misc: profile extras + guild/cookie (left flip), kills ↔ deaths (right flip).
  */
 public final class MiscStatsPage {
+	private static final String GUILD_LABEL = "Guild";
+	private static final String SOCIALS_LABEL = "Socials";
+
 	private MiscStatsSnapshot snapshot = MiscStatsSnapshot.empty();
 	private GuildStatus guild = GuildStatus.idle();
+	private Map<String, String> socialMedia;
+	private boolean socialMediaLoading;
+	private boolean socialMediaFailed;
 	private long freeCookieMs;
 	private boolean freeCookieKnown;
 
@@ -66,11 +70,16 @@ public final class MiscStatsPage {
 
 	private int listScroll;
 	private int listMaxScroll;
-	private int guildBtnX;
-	private int guildBtnY;
-	private int guildBtnW;
-	private int guildBtnH;
+	private int guildX;
+	private int guildY;
+	private int guildW;
+	private int guildH;
 	private Runnable onGuildClick;
+	private int socialX;
+	private int socialY;
+	private int socialW;
+	private int socialH;
+	private Runnable onSocialClick;
 
 	public void apply(MiscStatsSnapshot snapshot) {
 		this.snapshot = snapshot == null ? MiscStatsSnapshot.empty() : snapshot;
@@ -92,9 +101,12 @@ public final class MiscStatsPage {
 
 	public void reset() {
 		apply(MiscStatsSnapshot.empty());
-		this.guild = GuildStatus.idle();
 		this.freeCookieMs = 0L;
 		this.freeCookieKnown = false;
+	}
+
+	public void resetGuild() {
+		this.guild = GuildStatus.idle();
 	}
 
 	public void applyGuild(GuildStatus status) {
@@ -103,6 +115,27 @@ public final class MiscStatsPage {
 
 	public GuildStatus guild() {
 		return this.guild;
+	}
+
+	public void resetSocialMedia() {
+		this.socialMedia = null;
+		this.socialMediaLoading = false;
+		this.socialMediaFailed = false;
+	}
+
+	public void setSocialMediaLoading() {
+		this.socialMediaLoading = true;
+		this.socialMediaFailed = false;
+	}
+
+	public void applySocialMedia(Map<String, String> links) {
+		this.socialMedia = links;
+		this.socialMediaLoading = false;
+		this.socialMediaFailed = links == null;
+	}
+
+	public boolean socialMediaLoading() {
+		return this.socialMediaLoading;
 	}
 
 	/** Free cookie claim timestamp from Hypixel player ({@code skyblock_free_cookie}). */
@@ -115,9 +148,16 @@ public final class MiscStatsPage {
 		this.onGuildClick = handler;
 	}
 
+	public void setSocialClickHandler(Runnable handler) {
+		this.onSocialClick = handler;
+	}
+
 	public boolean mouseClicked(double mx, double my) {
-		if (mx >= this.guildBtnX && mx < this.guildBtnX + this.guildBtnW
-			&& my >= this.guildBtnY && my < this.guildBtnY + this.guildBtnH) {
+		if (hit(mx, my, this.socialX, this.socialY, this.socialW, this.socialH)) {
+			if (!this.socialMediaLoading && this.onSocialClick != null) this.onSocialClick.run();
+			return true;
+		}
+		if (hit(mx, my, this.guildX, this.guildY, this.guildW, this.guildH)) {
 			if (this.onGuildClick != null
 				&& this.guild.state() != GuildStatus.State.LOADING
 				&& this.guild.state() != GuildStatus.State.READY) {
@@ -199,7 +239,8 @@ public final class MiscStatsPage {
 		this.leftHitH = h;
 
 		boolean hovering = hit(mx, my, x, y, w, h)
-			&& !hit(mx, my, this.guildBtnX, this.guildBtnY, this.guildBtnW, this.guildBtnH);
+			&& !hit(mx, my, this.guildX, this.guildY, this.guildW, this.guildH)
+			&& !hit(mx, my, this.socialX, this.socialY, this.socialW, this.socialH);
 		boolean showExtras = this.leftExtrasFace;
 		float scaleX = 1F;
 		if (this.leftFlipStartMs != 0L) {
@@ -252,14 +293,12 @@ public final class MiscStatsPage {
 				PvTooltip.Line.meta(s.firstJoinMs() > 0L ? formatAgo(s.firstJoinMs()) : "Unknown")
 			));
 		cy = stat(g, font, "Fairy Souls",
-			FormatUtil.commas(s.fairyCollected()) + " / " + FormatUtil.commas(MAX_FAIRY_SOULS),
-			x, cy, w, s.fairyCollected() >= MAX_FAIRY_SOULS ? ENABLED : PvDraw.COLOR_ACCENT,
+			FormatUtil.commas(s.fairyCollected()), x, cy, w, PvDraw.COLOR_ACCENT,
 			List.of(
 				PvTooltip.Line.title("Fairy Souls", PvDraw.COLOR_TEXT),
 				PvTooltip.Line.divider(),
 				PvTooltip.Line.row("Collected", PvDraw.COLOR_MUTED, FormatUtil.commas(s.fairyCollected()), PvDraw.COLOR_TEXT),
-				PvTooltip.Line.row("Missing", PvDraw.COLOR_MUTED,
-					FormatUtil.commas(Math.max(0, MAX_FAIRY_SOULS - s.fairyCollected())), PvDraw.COLOR_TEXT),
+				PvTooltip.Line.row("Current total", PvDraw.COLOR_MUTED, "Unverified", PvDraw.COLOR_TEXT),
 				PvTooltip.Line.row("Exchanged", PvDraw.COLOR_MUTED, FormatUtil.commas(s.fairyExchanges()), PvDraw.COLOR_TEXT),
 				PvTooltip.Line.row("Unspent", PvDraw.COLOR_MUTED, FormatUtil.commas(s.fairyUnspent()), PvDraw.COLOR_GOLD)
 			));
@@ -298,11 +337,18 @@ public final class MiscStatsPage {
 
 		cy += 2;
 		cy = separator(g, x - PAD, cy, w + PAD * 2);
-
-		PvDraw.text(g, font, "Guild", x, cy, HEADER_GUILD);
+		cy += 4;
+		int actionGap = 7;
+		int guildWidth = font.width(GUILD_LABEL);
+		int slashWidth = font.width("/");
+		int socialsWidth = font.width(SOCIALS_LABEL);
+		int groupWidth = guildWidth + slashWidth + socialsWidth + 2 * actionGap;
+		int guildX = x + (w - groupWidth) / 2;
+		int slashX = guildX + guildWidth + actionGap;
+		drawGuildAction(g, font, guildX, cy, guildWidth);
+		PvDraw.text(g, font, "/", slashX, cy, PvDraw.COLOR_MUTED);
+		drawSocialAction(g, font, slashX + slashWidth + actionGap, cy, socialsWidth);
 		cy += font.lineHeight + 4;
-		drawGuildButton(g, font, x, cy, w, mx, my);
-		cy += font.lineHeight + 10;
 
 		if (cy + STAT_ROW * 3 < bottom) {
 			cy = separator(g, x - PAD, cy, w + PAD * 2);
@@ -333,6 +379,8 @@ public final class MiscStatsPage {
 	private void drawExtrasFace(
 		GuiGraphicsExtractor g, Font font, int x, int y, int w, int bottom, int mx, int my
 	) {
+		this.guildW = 0;
+		this.socialW = 0;
 		MiscStatsSnapshot s = this.snapshot;
 		int cy = y;
 		PvDraw.text(g, font, "Community Upgrades", x, cy, HEADER_COMMUNITY);
@@ -491,9 +539,6 @@ public final class MiscStatsPage {
 		g.pose().popMatrix();
 	}
 
-	// Wiki total as of 0.27 (Torrhus Canyon + Safari souls).
-	private static final int MAX_FAIRY_SOULS = 289;
-
 	private static final Map<String, Integer> COMMUNITY_MAX = Map.ofEntries(
 		Map.entry("island_size", 10),
 		Map.entry("minion_slots", 5),
@@ -598,41 +643,24 @@ public final class MiscStatsPage {
 		};
 	}
 
-	private void drawGuildButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int mx, int my) {
-		String label = this.guild.buttonLabel();
-		int bw = Math.min(w, Math.max(72, font.width(label) + 12));
-		int bh = font.lineHeight + 6;
-		this.guildBtnX = x;
-		this.guildBtnY = y;
-		this.guildBtnW = bw;
-		this.guildBtnH = bh;
-		boolean hover = hit(mx, my, x, y, bw, bh);
-		PvDraw.fill(g, x, y, bw, bh, ITEM_SLOT_BG);
-		int outline = switch (this.guild.state()) {
-			case READY -> PvDraw.COLOR_ACCENT;
-			case NONE -> PvDraw.COLOR_MUTED;
-			case ERROR -> DISABLED;
-			case LOADING -> PvDraw.COLOR_MUTED;
-			case IDLE -> hover ? PvDraw.COLOR_ACCENT : PvDraw.COLOR_BORDER;
-		};
-		g.outline(x, y, bw, bh, outline);
-		int color = switch (this.guild.state()) {
-			case READY -> this.guild.tagRgb();
-			case NONE -> PvDraw.COLOR_MUTED;
-			case ERROR -> DISABLED;
-			case LOADING -> PvDraw.COLOR_MUTED;
-			case IDLE -> PvDraw.COLOR_ACCENT;
-		};
-		PvDraw.textCentered(g, font, trim(font, label, bw - 8), x + bw / 2, PvDraw.centeredTextY(font, y, bh), color);
+	private void drawGuildAction(GuiGraphicsExtractor g, Font font, int x, int y, int width) {
+		this.guildX = x;
+		this.guildY = y;
+		this.guildW = width;
+		this.guildH = font.lineHeight;
+		drawActionLabel(g, font, GUILD_LABEL, x, y, HEADER_GUILD);
 
 		List<PvTooltip.Line> tip = new ArrayList<>();
 		tip.add(PvTooltip.Line.title("Guild", PvDraw.COLOR_TEXT));
 		tip.add(PvTooltip.Line.divider());
 		switch (this.guild.state()) {
 			case IDLE -> tip.add(PvTooltip.Line.action("Click to load guild"));
-			case LOADING -> tip.add(PvTooltip.Line.meta("Loading..."));
+			case LOADING -> tip.add(PvTooltip.Line.meta("Loading Guild..."));
 			case NONE -> tip.add(PvTooltip.Line.meta("Not in a guild"));
-			case ERROR -> tip.add(PvTooltip.Line.meta(this.guild.error().isBlank() ? "Unavailable" : this.guild.error()));
+			case ERROR -> {
+				tip.add(PvTooltip.Line.meta(this.guild.error().isBlank() ? "Unavailable" : this.guild.error()));
+				tip.add(PvTooltip.Line.action("Click to retry"));
+			}
 			case READY -> {
 				tip.add(PvTooltip.Line.row("Name", PvDraw.COLOR_MUTED, this.guild.name(), PvDraw.COLOR_TEXT));
 				if (!this.guild.tag().isBlank()) {
@@ -655,7 +683,46 @@ public final class MiscStatsPage {
 				}
 			}
 		}
-		this.zones.add(new HoverZone(x, y, bw, bh, tip));
+		this.zones.add(new HoverZone(x, y, this.guildW, this.guildH, tip));
+	}
+
+	private void drawSocialAction(GuiGraphicsExtractor g, Font font, int x, int y, int width) {
+		this.socialX = x;
+		this.socialY = y;
+		this.socialW = width;
+		this.socialH = font.lineHeight;
+		drawActionLabel(g, font, SOCIALS_LABEL, x, y, PvDraw.COLOR_ACCENT);
+		List<PvTooltip.Line> tip = new ArrayList<>();
+		tip.add(PvTooltip.Line.title("Socials", PvDraw.COLOR_TEXT));
+		tip.add(PvTooltip.Line.divider());
+		if (this.socialMediaLoading) {
+			tip.add(PvTooltip.Line.meta("Loading Socials..."));
+		} else if (this.socialMedia == null) {
+			tip.add(PvTooltip.Line.meta(this.socialMediaFailed ? "Unable to load socials" : "Click to load socials"));
+			if (this.socialMediaFailed) tip.add(PvTooltip.Line.action("Click to retry"));
+		} else if (this.socialMedia.isEmpty()) {
+			tip.add(PvTooltip.Line.meta("No linked social media"));
+		} else {
+			this.socialMedia.forEach((platform, value) ->
+				tip.add(PvTooltip.Line.row(platform, socialColor(platform), value, socialColor(platform))));
+		}
+		this.zones.add(new HoverZone(x, y, this.socialW, this.socialH, tip));
+	}
+
+	private static void drawActionLabel(GuiGraphicsExtractor g, Font font, String label, int x, int y, int color) {
+		PvDraw.text(g, font, Component.literal(label).setStyle(Style.EMPTY.withColor(color).withUnderlined(true)), x, y);
+	}
+
+	private static int socialColor(String platform) {
+		return switch (platform.toUpperCase(Locale.ROOT)) {
+			case "DISCORD" -> 0xFFB9BCFF;
+			case "YOUTUBE" -> 0xFFFF8888;
+			case "TWITCH" -> 0xFFCBA6FF;
+			case "TWITTER", "X" -> 0xFF8FD3FF;
+			case "INSTAGRAM" -> 0xFFFFA3C6;
+			case "TIKTOK" -> 0xFF96F2E9;
+			default -> PvDraw.COLOR_TEXT;
+		};
 	}
 
 	private void drawRightFlip(

@@ -1,12 +1,12 @@
 package dev.vy.betterpv.client.gui.museum;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.data.MinionCosts;
 import dev.vy.betterpv.client.data.MuseumCatalog;
 import dev.vy.betterpv.client.gui.PvDraw;
+import dev.vy.betterpv.client.gui.VisibleRows;
 import dev.vy.betterpv.client.gui.PvTooltip;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
@@ -23,9 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -522,12 +520,11 @@ public final class MuseumPage {
 
 		String hoveredKey = null;
 		g.enableScissor(lx, this.listY, lx + lw, this.listY + this.listH);
-		for (int i = 0; i < this.visibleCheapest.size(); i++) {
+		int first = VisibleRows.first(this.listScroll, rowH, rowH);
+		int end = VisibleRows.end(this.listScroll, this.listH, rowH, this.visibleCheapest.size());
+		for (int i = first; i < end; i++) {
 			CheapRow row = this.visibleCheapest.get(i);
 			int by = this.listY + i * rowH - this.listScroll;
-			if (by + rowH < this.listY || by > this.listY + this.listH) {
-				continue;
-			}
 			boolean hovered = mx >= lx && mx < lx + lw
 				&& my >= by && my < by + rowH - LIST_ROW_GAP
 				&& my >= this.listY && my < this.listY + this.listH;

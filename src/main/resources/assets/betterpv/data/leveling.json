@@ -177,6 +177,7 @@
     1500
   ],
   "slayer_boss_xp_type": {
+    "wolf": [5, 25, 100, 500, 1500],
     "vampire": [
       10,
       25,
@@ -204,7 +205,7 @@
   "slayer_to_highest_tier": {
     "zombie": 5,
     "spider": 5,
-    "wolf": 4,
+    "wolf": 5,
     "enderman": 4,
     "blaze": 4,
     "vampire": 5

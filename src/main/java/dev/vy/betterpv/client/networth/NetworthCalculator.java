@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -73,6 +74,47 @@ public final class NetworthCalculator {
 		boolean includeCosmetics,
 		NetworthMode.SoulboundFilter filter
 	) {
+		return calculate(member, profileRoot, museumMember, categories, includeCosmetics, filter, null);
+	}
+
+	public record Modes(NetworthBreakdown normal, NetworthBreakdown nonCosmetic,
+		NetworthBreakdown unsoulbound, NetworthBreakdown unsoulboundNonCosmetic) {}
+
+	public static Modes calculateModes(JsonObject member, JsonObject profile, JsonObject museum,
+		Map<String, List<InventoryDecoder.Stack>> categories) {
+		if (member != null && categories == null) categories = InventoryDecoder.parseCategories(member, museum);
+		var cosmetic = new Valuations(true);
+		var functional = new Valuations(false);
+		var all = NetworthMode.SoulboundFilter.ALL;
+		var tradable = NetworthMode.SoulboundFilter.ONLY_UNSOULBOUND;
+		return new Modes(
+			calculate(member, profile, museum, categories, true, all, cosmetic),
+			calculate(member, profile, museum, categories, false, all, functional),
+			calculate(member, profile, museum, categories, true, tradable, cosmetic),
+			calculate(member, profile, museum, categories, false, tradable, functional));
+	}
+
+	private static final class Valuations {
+		private final boolean cosmetics;
+		private final Map<InventoryDecoder.Stack, Double> items = new IdentityHashMap<>();
+		private final Map<JsonObject, Double> pets = new IdentityHashMap<>();
+
+		private Valuations(boolean cosmetics) { this.cosmetics = cosmetics; }
+
+		private double value(InventoryDecoder.Stack stack) {
+			return items.computeIfAbsent(stack, key -> ItemWorth.value(key, cosmetics));
+		}
+
+		private double value(JsonObject pet) {
+			return pets.computeIfAbsent(pet, key -> PetWorth.value(key, cosmetics));
+		}
+	}
+
+	private static NetworthBreakdown calculate(
+		JsonObject member, JsonObject profileRoot, JsonObject museumMember,
+		Map<String, List<InventoryDecoder.Stack>> categories, boolean includeCosmetics,
+		NetworthMode.SoulboundFilter filter, Valuations valuations
+	) {
 		NetworthData.ensureLoaded();
 		if (member == null) {
 			return NetworthBreakdown.empty("No profile member");
@@ -100,7 +142,7 @@ public final class NetworthCalculator {
 				if (!filter.accepts(soulbound)) {
 					continue;
 				}
-				double worth = ItemWorth.value(stack, includeCosmetics);
+				double worth = valuations == null || soulbound ? ItemWorth.value(stack, includeCosmetics) : valuations.value(stack);
 				if (worth <= 0) {
 					continue;
 				}
@@ -120,7 +162,7 @@ public final class NetworthCalculator {
 		}
 
 		List<NetworthBreakdown.ItemLine> petItems = new ArrayList<>();
-		double pets = petsValue(member, includeCosmetics, filter, petItems);
+		double pets = petsValue(member, includeCosmetics, filter, petItems, valuations);
 		if (pets > 0) {
 			petItems.sort((a, b) -> Double.compare(b.value(), a.value()));
 			lines.add(new NetworthBreakdown.Line("pets", pets, petItems));
@@ -141,9 +183,12 @@ public final class NetworthCalculator {
 		}
 
 		String note = "";
-		boolean anyItems = categories.values().stream().anyMatch(list -> !list.isEmpty());
-		if (!anyItems && pets <= 0) {
-			note = "Inventory API may be off";
+		boolean inventoryAvailable = InventoryDecoder.hasInventoryApi(member);
+		boolean museumIncluded = museumMember != null || !categories.getOrDefault("museum", List.of()).isEmpty();
+		if (!inventoryAvailable) {
+			note = "Inventory data unavailable. Only visible data is included.";
+		} else if (filter.accepts(true) && !museumIncluded) {
+			note = "Museum values are included after opening Museum.";
 		}
 		lines.sort((a, b) -> Double.compare(b.value(), a.value()));
 		return new NetworthBreakdown(total, lines, note);
@@ -153,7 +198,8 @@ public final class NetworthCalculator {
 		JsonObject member,
 		boolean includeCosmetics,
 		NetworthMode.SoulboundFilter filter,
-		List<NetworthBreakdown.ItemLine> items
+		List<NetworthBreakdown.ItemLine> items,
+		Valuations valuations
 	) {
 		JsonObject petsData = obj(member.get("pets_data"));
 		JsonArray pets = petsData != null && petsData.has("pets") && petsData.get("pets").isJsonArray()
@@ -168,10 +214,11 @@ public final class NetworthCalculator {
 				continue;
 			}
 			JsonObject pet = element.getAsJsonObject();
-			if (!filter.accepts(PetWorth.isSoulbound(pet))) {
+			boolean soulbound = PetWorth.isSoulbound(pet);
+			if (!filter.accepts(soulbound)) {
 				continue;
 			}
-			double worth = PetWorth.value(pet, includeCosmetics);
+			double worth = valuations == null || soulbound ? PetWorth.value(pet, includeCosmetics) : valuations.value(pet);
 			total += worth;
 			if (worth > 0) {
 				String type = pet.has("type") && pet.get("type").isJsonPrimitive() ? pet.get("type").getAsString() : "";

@@ -9,7 +9,9 @@ import dev.vy.betterpv.client.api.BetterPVConfig;
 import dev.vy.betterpv.client.api.BetterPvSessionAuth;
 import dev.vy.betterpv.client.cosmetics.BetterPvCosmetics;
 import dev.vy.betterpv.client.gui.LoadingEggFinale;
+import dev.vy.betterpv.client.gui.bestiary.BestiaryMobRenders;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
+import dev.vy.betterpv.client.gui.inventories.SkyBlockItemIconCache;
 import dev.vy.betterpv.client.gui.nav.PvTab;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.neu.SkyBlockPackCache;
@@ -22,13 +24,13 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.client.User;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -36,7 +38,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 public final class BetterPVClient implements ClientModInitializer {
 	/** Runs after {@link Event#DEFAULT_PHASE} so we replace Skyblocker's {@code /pv}. */
 	private static final Identifier PV_COMMAND_PHASE = Identifier.fromNamespaceAndPath("betterpv", "override_pv");
-	private static final AtomicBoolean SESSION_AUTH_PREFETCHED = new AtomicBoolean(false);
 	/** Set when Brigadier reflection could not strip another mod's {@code /pv}. */
 	private static final AtomicBoolean PV_OVERRIDE_FAILED = new AtomicBoolean(false);
 	private static final AtomicBoolean PV_SHADOW_CHAT_SENT = new AtomicBoolean(false);
@@ -46,7 +47,10 @@ public final class BetterPVClient implements ClientModInitializer {
 		ClientConfigurationConnectionEvents.INIT.register((listener, client) -> BetterPvSessionAuth.onConnectionStarting());
 		ClientPlayConnectionEvents.INIT.register((listener, client) -> BetterPvSessionAuth.onPlayInit(listener));
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> BetterPvSessionAuth.onPlayReady(listener));
-		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> BetterPvSessionAuth.onPlayDisconnect(listener));
+		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> {
+			BetterPvSessionAuth.onPlayDisconnect(listener);
+			dev.vy.betterpv.client.api.ProfileFetcher.disconnectView();
+		});
 		BetterPVConfig.load();
 		ItemPricer.start();
 		NeuRepoCache.start();
@@ -79,9 +83,18 @@ public final class BetterPVClient implements ClientModInitializer {
 				@Override
 				public void onResourceManagerReload(ResourceManager resourceManager) {
 					SkyBlockIconRenderer.invalidateProbeCache();
+					SkyBlockItemIconCache.onResourceReload();
+					BestiaryMobRenders.reload(resourceManager);
+					BetterPvCosmetics.onResourceReload();
 				}
 			}
 		);
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			BetterPVConfig.flushAnnouncementHistory();
+			SkyBlockItemIconCache.close();
+			BestiaryMobRenders.close();
+			BetterPvCosmetics.close();
+		});
 
 		PlayerInteractPvOpener.register();
 		HypixelProfileSpyButton.register();
@@ -93,35 +106,9 @@ public final class BetterPVClient implements ClientModInitializer {
 		);
 		ClientTickEvents.END_CLIENT_TICK.register(ProfileViewerOpener::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(LoadingEggFinale::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(BetterPVClient::prefetchSessionAuthOnce);
 		ClientTickEvents.END_CLIENT_TICK.register(BetterPVClient::warnPvShadowedOnce);
 		VyaddonsUpdateChecker.initialize();
 		BetterPV.LOGGER.info("BetterPV client ready - /pv");
-	}
-
-	/**
-	 * After Minecraft exposes a real user session, warm the BetterPV JWT off-thread
-	 * so cold {@code /pv} is less likely to pay joinServer + /hypixel/auth on the critical path.
-	 */
-	private static void prefetchSessionAuthOnce(net.minecraft.client.Minecraft client) {
-		// Wait until in-world: joinServer during server login steals the session and the server kicks with
-		// "Failed to authenticate your connection".
-		if (SESSION_AUTH_PREFETCHED.get() || client == null || client.player == null || client.getConnection() == null
-			|| !BetterPvSessionAuth.isReadyForSessionAuth(client)) {
-			return;
-		}
-		User user = client.getUser();
-		if (user == null) {
-			return;
-		}
-		String accessToken = user.getAccessToken();
-		if (accessToken == null || accessToken.isBlank() || user.getProfileId() == null) {
-			return;
-		}
-		if (!SESSION_AUTH_PREFETCHED.compareAndSet(false, true)) {
-			return;
-		}
-		BetterPvSessionAuth.prefetchAsync();
 	}
 
 	/** One in-game chat tip if bare {@code /pv} could not be claimed from another mod. */

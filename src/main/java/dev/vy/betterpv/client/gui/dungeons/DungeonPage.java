@@ -8,6 +8,8 @@ import dev.vy.betterpv.client.dungeons.CataXpCalculator;
 import dev.vy.betterpv.client.dungeons.CataXpMath;
 import dev.vy.betterpv.client.dungeons.ClassLevelQuery;
 import dev.vy.betterpv.client.dungeons.ClassXpCalculator;
+import dev.vy.betterpv.client.dungeons.DungeonXpSettings;
+import dev.vy.betterpv.client.dungeons.DungeonXpSettings.Modifier;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
 import java.util.ArrayList;
@@ -56,7 +58,22 @@ public final class DungeonPage {
 	private boolean replaceOnType;
 
 	public void apply(DungeonSnapshot data) {
-		this.data = data == null ? DungeonSnapshot.empty() : data;
+		DungeonSnapshot next = data == null ? DungeonSnapshot.empty() : data;
+		if (!this.data.classes().isEmpty() && next.classes().isEmpty()) {
+			return;
+		}
+		if (this.data != next) {
+			this.data = next;
+			this.overlay.refresh();
+		}
+	}
+
+	public void resetCalculator() {
+		this.data = DungeonSnapshot.empty();
+		this.overlay.close();
+		this.cataLevelText = "";
+		this.classLevelText = "";
+		blurField();
 	}
 
 	public DungeonCalcOverlay overlay() {
@@ -71,8 +88,7 @@ public final class DungeonPage {
 	public void runCataCalc() {
 		blurField();
 		int target = parseTarget(this.cataLevelText, this.data.cataLevel() + 1);
-		CataXpCalculator.Result result = CataXpCalculator.calculate(this.data, target);
-		this.overlay.open(toView(result));
+		this.overlay.open(event -> toView(CataXpCalculator.calculate(this.data, target, settings(event))));
 	}
 
 	public void runClassCalc() {
@@ -85,13 +101,15 @@ public final class DungeonPage {
 			));
 			return;
 		}
-		if (query.classAverage()) {
-			ClassXpCalculator.AverageResult result = ClassXpCalculator.calculateAverage(this.data, query.targetLevel());
-			this.overlay.open(toView(result));
-			return;
-		}
-		ClassXpCalculator.Result result = ClassXpCalculator.calculate(this.data, query);
-		this.overlay.open(toView(result));
+		this.overlay.open(event -> query.classAverage()
+			? toView(ClassXpCalculator.calculateAverage(this.data, query.targetLevel(), settings(event)))
+			: toView(ClassXpCalculator.calculate(this.data, query, settings(event))));
+	}
+
+	private DungeonXpSettings settings(int event) {
+		var settings = new DungeonXpSettings(this.data);
+		settings.set(Modifier.EVENT, event);
+		return settings;
 	}
 
 	public boolean mouseScrolled(double delta) {
@@ -252,9 +270,7 @@ public final class DungeonPage {
 			"betterpv.dungeons.calc.result_title",
 			result.targetLevel(),
 			result.xpNeeded(),
-			result.mayorLabel() == null || result.mayorLabel().isBlank()
-				? ""
-				: "Mayor: " + result.mayorLabel(),
+			"",
 			floors,
 			null
 		);
@@ -291,7 +307,7 @@ public final class DungeonPage {
 		return DungeonCalcOverlay.View.average(
 			"betterpv.dungeons.calc.ca_result_title",
 			titleArg,
-			result.modsLabel() == null ? "" : result.modsLabel(),
+			"",
 			blocks,
 			result.totalRuns(),
 			result.floorLabel(),
@@ -360,8 +376,8 @@ public final class DungeonPage {
 		}
 	}
 
-	public void renderOverlay(GuiGraphicsExtractor g, Font font, int screenW, int screenH, int mouseX, int mouseY) {
-		this.overlay.render(g, font, screenW, screenH, mouseX, mouseY);
+	public void renderOverlay(GuiGraphicsExtractor g, Font font, int screenW, int screenH, float scale, int mouseX, int mouseY) {
+		this.overlay.render(g, font, screenW, screenH, scale, mouseX, mouseY);
 	}
 
 	private void drawCalcPanel(

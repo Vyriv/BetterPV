@@ -13,6 +13,10 @@ public final class BetterPvCosmetics {
 		CosmeticRenderer.initialize();
 	}
 
+	public static void onResourceReload() { CapeTextureManager.reload(); }
+
+	public static void close() { CapeTextureManager.close(); }
+
 	public static Component styleDisplayName(Component current, GameProfile profile) {
 		if (current == null || !NameStyler.hasDisplayProfile(profile)) return current;
 		return NameStyler.applyNameplateDisplayDecorations(current);

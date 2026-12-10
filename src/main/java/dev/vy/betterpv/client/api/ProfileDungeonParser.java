@@ -105,10 +105,15 @@ final class ProfileDungeonParser {
 
 		JsonObject dailyRuns = Leveling.obj(dungeons == null ? null : dungeons.get("daily_runs"));
 		int dailyCount = 0;
+		int dailyBonusRuns = -1;
 		if (dailyRuns != null) {
 			Float n = Leveling.num(dailyRuns.get("completed_runs_count"));
 			if (n != null) {
 				dailyCount = Math.max(0, Math.round(n));
+				Float stamp = Leveling.num(dailyRuns.get("current_day_stamp"));
+				if (stamp != null && stamp.longValue() == java.time.LocalDate.now(java.time.ZoneOffset.UTC).toEpochDay()) {
+					dailyBonusRuns = Math.max(0, 5 - dailyCount);
+				}
 			}
 		}
 		JsonObject journal = Leveling.obj(dungeons == null ? null : dungeons.get("dungeon_journal"));
@@ -150,7 +155,9 @@ final class ProfileDungeonParser {
 			dailyCount,
 			journals,
 			race,
-			DungeonChestHistory.from(member)
+			DungeonChestHistory.from(member),
+			dailyBonusRuns,
+			Leveling.skillLevel(member, "combat")
 		);
 	}
 

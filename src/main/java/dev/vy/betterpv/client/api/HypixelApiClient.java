@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
 import dev.vy.betterpv.client.data.SoftDataFailure;
+import dev.vy.betterpv.http.VyrivHttp;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -668,7 +669,8 @@ public final class HypixelApiClient {
 			URI uri = URI.create(url);
 			boolean profile = uri.getPath().startsWith("/hypixel/skyblock/profiles/");
 			Duration headerTimeout = profile ? PROFILE_HEADERS_TIMEOUT : TIMEOUT;
-			HttpRequest.Builder builder = HttpRequest.newBuilder(uri).GET();
+			HttpRequest.Builder builder = (url.startsWith(WORKER_BASE + "/")
+				? VyrivHttp.request(uri) : HttpRequest.newBuilder(uri)).GET();
 			if (needsProxyAuth && !BetterPvSessionAuth.applyAuthHeaders(builder, uri, scope, budget, timing.correlationId())) {
 				BetterPV.LOGGER.warn(
 					"Hypixel GET {} skipped: {}",
@@ -747,12 +749,15 @@ public final class HypixelApiClient {
 				return Optional.empty();
 			}
 			if (response.statusCode() < 200 || response.statusCode() >= 300 || bytes.length == 0) {
+				String blocked = needsProxyAuth && response.statusCode() == 403
+					? VyrivHttp.reportRestriction(403, new String(bytes, StandardCharsets.UTF_8)) : null;
+				if (blocked != null && timing.problem() != null) timing.problem().message = blocked;
 				if (needsProxyAuth && (response.statusCode() == 403 || response.statusCode() == 426)) {
 					BetterPvSessionAuth.handleResourceFailure(scope, response, new String(bytes, StandardCharsets.UTF_8),
 						TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
 				}
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
-				BetterPV.LOGGER.warn("Hypixel GET {} failed status={}", url, response.statusCode());
+				if (blocked == null) BetterPV.LOGGER.warn("Hypixel GET {} failed status={}", url, response.statusCode());
 				return Optional.empty();
 			}
 			JsonElement element;

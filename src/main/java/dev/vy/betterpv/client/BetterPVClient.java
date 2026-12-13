@@ -44,6 +44,13 @@ public final class BetterPVClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		dev.vy.betterpv.http.VyrivHttp.restrictionNotifier(message -> {
+			var client = net.minecraft.client.Minecraft.getInstance();
+			client.execute(() -> {
+				if (client.player != null) client.player.sendSystemMessage(
+					net.minecraft.network.chat.Component.literal("§c[BetterPV] §r" + message));
+			});
+		});
 		ClientConfigurationConnectionEvents.INIT.register((listener, client) -> BetterPvSessionAuth.onConnectionStarting());
 		ClientPlayConnectionEvents.INIT.register((listener, client) -> BetterPvSessionAuth.onPlayInit(listener));
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> BetterPvSessionAuth.onPlayReady(listener));

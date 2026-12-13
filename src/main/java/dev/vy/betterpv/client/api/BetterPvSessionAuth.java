@@ -147,7 +147,7 @@ public final class BetterPvSessionAuth {
 	}
 
 	static boolean handleResourceFailure(RequestScope scope, HttpResponse<?> response, String responseBody, long elapsedMillis, int attempt) {
-		String cause = unauthorizedCause(responseBody);
+		String cause = SessionAuthPolicy.responseCause(response.statusCode(), responseBody);
 		boolean invalidatesAccess = response.statusCode() == 401 && invalidatesSession(cause);
 		synchronized (LOCK) {
 			if (!isCurrent(scope) || !usedCurrentAccess(response.request())) return false;

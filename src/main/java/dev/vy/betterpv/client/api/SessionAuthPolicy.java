@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Locale;
 import java.util.Set;
 import com.google.gson.JsonParser;
+import dev.vy.betterpv.http.VyrivHttp;
 import java.util.UUID;
 
 /** Session auth decisions, kept free of Minecraft state so long sessions can be simulated in tests. */
@@ -34,6 +35,12 @@ final class SessionAuthPolicy {
 		} catch (RuntimeException invalid) {
 			return "unknown";
 		}
+	}
+
+	static String responseCause(int status, String body) {
+		String cause = responseCause(body);
+		return "unknown".equals(cause) && VyrivHttp.restrictionMessage(status, body) != null
+			? "access_restricted" : cause;
 	}
 
 	static RenewOutcome classifyRenewal(SessionAuthProtocol.Attempt attempt) {

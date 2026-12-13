@@ -26,9 +26,11 @@ import dev.vy.betterpv.client.data.RepoData;
 import dev.vy.betterpv.client.data.RiftSnapshot;
 import dev.vy.betterpv.client.data.SoftDataFailure;
 import dev.vy.betterpv.client.gui.ArmorStacks;
+import dev.vy.betterpv.client.gui.PvTooltip;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NetworthBreakdown;
 import dev.vy.betterpv.client.networth.NetworthCalculator;
+import dev.vy.betterpv.client.slayer.SlayerXpCalculator;
 import dev.vy.betterpv.client.weight.WeightBreakdown;
 import dev.vy.betterpv.client.weight.WeightCalculator;
 import java.util.ArrayList;
@@ -405,7 +407,6 @@ final class ProfileHomeParser {
 
 	static List<ProfileSnapshot.SlayerEntry> buildHomeSlayers(JsonObject member) {
 		List<ProfileSnapshot.SlayerEntry> slayers = new ArrayList<>();
-		List<dev.vy.betterpv.client.gui.PvTooltip.Line> estimates = slayerFailureLines(member);
 		for (String[] pair : HOME_SLAYERS) {
 			float xp = Leveling.readSlayerXp(member, pair[0]);
 			JsonArray slayerTable = RepoData.slayerXp(pair[0]);
@@ -417,7 +418,7 @@ final class ProfileHomeParser {
 				killList.add(kill);
 			}
 			var tooltip = new ArrayList<>(progress.slayerHoverLinesWithKills(pair[1], pair[0], kills));
-			tooltip.addAll(estimates);
+			tooltip.addAll(slayerFailureLines(member, pair[0]));
 			slayers.add(new ProfileSnapshot.SlayerEntry(
 				pair[0],
 				pair[1],
@@ -433,47 +434,66 @@ final class ProfileHomeParser {
 		return slayers;
 	}
 
-	record SlayerFailureEstimate(long failures, long coins, boolean available, boolean partial) {}
+	record SlayerFailureEstimate(long failures, long cost, boolean available, boolean partial) {}
 
-	static SlayerFailureEstimate estimateSlayerFailures(JsonObject member) {
-		var active = parseActiveSlayerQuest(member);
+	static SlayerFailureEstimate estimateSlayerFailures(JsonObject member, String slayerId) {
+		JsonObject boss = Leveling.slayerBossObject(member, slayerId);
+		if (boss == null) return new SlayerFailureEstimate(0, 0, false, false);
+		JsonObject slayer = Leveling.obj(member.get("slayer"));
+		JsonObject rift = Leveling.obj(member.get("rift"));
+		JsonObject normalQuest = slayer == null ? null : Leveling.obj(slayer.get("slayer_quest"));
+		JsonObject riftQuest = rift == null ? null : Leveling.obj(rift.get("slayer_quest"));
 		long failures = 0;
-		long coins = 0;
+		long cost = 0;
 		boolean available = false;
 		boolean partial = false;
-		for (String[] entry : HOME_SLAYERS) {
-			JsonObject boss = Leveling.slayerBossObject(member, entry[0]);
-			if (boss == null) {
+		for (int index = 0; index < 5; index++) {
+			JsonElement attemptsValue = boss.get("boss_attempts_tier_" + index);
+			JsonElement killsValue = boss.get("boss_kills_tier_" + index);
+			if (attemptsValue == null && killsValue == null) continue;
+			int fee = SlayerXpCalculator.baseQuestCost(slayerId, index + 1);
+			Integer attempts = slayerCounter(attemptsValue);
+			Integer kills = slayerCounter(killsValue);
+			if (fee == 0 || attempts == null || kills == null || attempts < kills) {
+				partial = true;
 				continue;
 			}
-			for (int index = 0; index < 5; index++) {
-				Float attempts = Leveling.num(boss.get("boss_attempts_tier_" + index));
-				Float kills = Leveling.num(boss.get("boss_kills_tier_" + index));
-				if (attempts == null || kills == null || attempts < kills || kills < 0) {
-					partial |= attempts != null || kills != null;
-					continue;
-				}
-				boolean ongoing = active != null && entry[0].equals(active.typeId()) && active.tier() == index + 1;
-				long failed = Math.max(0, Math.round(attempts) - (long) Math.round(kills) - (ongoing ? 1 : 0));
-				available = true;
-				failures += failed;
-				int fee = "vampire".equals(entry[0]) ? 0
-					: dev.vy.betterpv.client.slayer.SlayerXpCalculator.baseQuestCost(index + 1);
-				partial |= failed > 0 && fee == 0;
-				coins += failed * fee;
-			}
+			long failed = attempts - kills;
+			// The API does not specify when a current quest is included in either counter.
+			partial |= failed > 0 && (matchesSlayerQuest(normalQuest, slayerId, index)
+				|| matchesSlayerQuest(riftQuest, slayerId, index));
+			available = true;
+			failures += failed;
+			cost += failed * fee;
 		}
-		return new SlayerFailureEstimate(failures, coins, available, partial);
+		return new SlayerFailureEstimate(failures, cost, available, partial);
 	}
 
-	private static List<dev.vy.betterpv.client.gui.PvTooltip.Line> slayerFailureLines(JsonObject member) {
-		var estimate = estimateSlayerFailures(member);
-		var lines = new ArrayList<dev.vy.betterpv.client.gui.PvTooltip.Line>();
-		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Failed Quests: "
-			+ (estimate.available() ? dev.vy.betterpv.client.data.FormatUtil.commas(estimate.failures()) : "Unknown")));
-		lines.add(dev.vy.betterpv.client.gui.PvTooltip.Line.meta("Coins Wasted: "
-			+ (estimate.available() ? dev.vy.betterpv.client.data.FormatUtil.commas(estimate.coins()) : "Unknown")));
-		return lines;
+	private static Integer slayerCounter(JsonElement value) {
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return null;
+		try {
+			int count = value.getAsBigDecimal().intValueExact();
+			return count < 0 ? null : count;
+		} catch (ArithmeticException | NumberFormatException invalid) {
+			return null;
+		}
+	}
+
+	private static boolean matchesSlayerQuest(JsonObject quest, String slayerId, int tierIndex) {
+		if (quest == null || !slayerId.equalsIgnoreCase(ProfileParseSupport.str(quest.get("type")))) return false;
+		Integer questTier = slayerCounter(quest.get("tier"));
+		return questTier == null || questTier == tierIndex;
+	}
+
+	private static List<PvTooltip.Line> slayerFailureLines(JsonObject member, String slayerId) {
+		var estimate = estimateSlayerFailures(member, slayerId);
+		String currency = "vampire".equals(slayerId) ? "Motes Wasted: " : "Coins Wasted: ";
+		return List.of(
+			PvTooltip.Line.meta("Failed Quests: "
+				+ (estimate.available() ? FormatUtil.commas(estimate.failures()) : "Unknown")),
+			PvTooltip.Line.meta(currency
+				+ (estimate.available() ? FormatUtil.commas(estimate.cost()) : "Unknown"))
+		);
 	}
 
 	static List<ProfileSnapshot.BankTransaction> parseBankTransactions(JsonObject profileRoot) {

@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.api;
 
+import dev.vy.betterpv.http.VyrivHttp;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
@@ -56,7 +57,7 @@ final class SessionAuthProtocol {
 		}
 
 		boolean successful() { return status >= 200 && status < 300; }
-		String cause() { return SessionAuthPolicy.responseCause(body); }
+		String cause() { return SessionAuthPolicy.responseCause(status, body); }
 		long retryAfterMillis() { return ProtectedGet.retryAfterMillis(headers); }
 		String serverId() { return safeId(headers.firstValue("X-Request-ID").orElse("")); }
 		@Override public String toString() { return "Reply[status=" + status + "]"; }
@@ -174,7 +175,7 @@ final class SessionAuthProtocol {
 
 	private HttpRequest.Builder post(String suffix, String correlation, JsonObject data) {
 		data.addProperty("protocol", 3);
-		return HttpRequest.newBuilder(base.resolve(AUTH_PATH + suffix)).timeout(TIMEOUT)
+		return VyrivHttp.request(base.resolve(AUTH_PATH + suffix)).timeout(TIMEOUT)
 			.header("Content-Type", "application/json").header("Accept", "application/json")
 			.header("X-BetterPV-Build", build).setHeader("X-BetterPV-Correlation-ID", correlation)
 			.POST(HttpRequest.BodyPublishers.ofString(data.toString()));
@@ -218,7 +219,7 @@ final class SessionAuthProtocol {
 
 	static Reply sendHttp(HttpClient client, HttpRequest request) throws IOException, InterruptedException {
 		var headers = new AtomicReference<HttpResponse.ResponseInfo>();
-		var bodyHandler = HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_RESPONSE_BYTES);
+		var bodyHandler = VyrivHttp.restrictionAware(HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_RESPONSE_BYTES));
 		var response = client.sendAsync(request, info -> {
 			headers.set(info);
 			return bodyHandler.apply(info);

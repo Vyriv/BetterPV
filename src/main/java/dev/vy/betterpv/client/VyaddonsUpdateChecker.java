@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.client.api.BetterPvApiEndpoint;
 import dev.vy.betterpv.client.api.HypixelApiClient;
+import dev.vy.betterpv.http.VyrivHttp;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -36,7 +37,6 @@ public final class VyaddonsUpdateChecker {
 	private static final String SELF = "betterpv";
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
 	private static final int METADATA_LIMIT_BYTES = 32 * 1024;
-	private static final String USER_AGENT = "Vyaddons-Update-Checker";
 	private static final int HEADER_COLOR = 0xAAAAAA;
 	private static final int UP_TO_DATE_COLOR = 0x55FF55;
 	private static final int DISCORD_COLOR = 0x5865F2;
@@ -91,13 +91,13 @@ public final class VyaddonsUpdateChecker {
 		}
 	}
 
-	static HttpRequest metadataRequest(URI base, String path) {
-		return HttpRequest.newBuilder(base.resolve(path))
+	static HttpRequest metadataRequest(URI base, String path, String etag) {
+		HttpRequest.Builder request = VyrivHttp.updateRequest(base.resolve(path))
 			.timeout(TIMEOUT)
-			.header("User-Agent", USER_AGENT)
 			.header("Accept", "application/json")
-			.GET()
-			.build();
+			.GET();
+		if (etag != null) request.header("If-None-Match", etag);
+		return request.build();
 	}
 
 	static CompletableFuture<JsonObject> fetchMetadata(String path) {
@@ -106,12 +106,9 @@ public final class VyaddonsUpdateChecker {
 
 	static CompletableFuture<HttpResponse<String>> fetchMetadataResponse(String path, String etag) {
 		try {
-			HttpRequest request = metadataRequest(BetterPvApiEndpoint.base(), path);
-			if (etag != null) {
-				request = HttpRequest.newBuilder(request, (name, value) -> true).header("If-None-Match", etag).build();
-			}
+			HttpRequest request = metadataRequest(BetterPvApiEndpoint.base(), path, etag);
 			var pendingResponse = HypixelApiClient.http().sendAsync(request,
-				HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), METADATA_LIMIT_BYTES));
+				HttpResponse.BodyHandlers.limiting(VyrivHttp.textBody(), METADATA_LIMIT_BYTES));
 			return pendingResponse.copy().orTimeout(TIMEOUT.toSeconds(), TimeUnit.SECONDS).handle((response, failure) -> {
 				if (failure != null) pendingResponse.cancel(true);
 				return failure == null ? response : null;

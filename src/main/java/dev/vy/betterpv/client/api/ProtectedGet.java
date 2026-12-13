@@ -1,5 +1,6 @@
 package dev.vy.betterpv.client.api;
 
+import dev.vy.betterpv.http.VyrivHttp;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -61,7 +62,7 @@ public final class ProtectedGet {
 		for (int attempt = 1; ; attempt++) {
 			long rateLimit = BetterPvSessionAuth.resourceRateLimitMillis(scope);
 			if (rateLimit > 0L) throw new Failure(rateLimitMessage(rateLimit), Failure.Kind.RATE_LIMITED, rateLimit);
-			HttpRequest.Builder request = HttpRequest.newBuilder(uri).GET();
+			HttpRequest.Builder request = VyrivHttp.request(uri).GET();
 			boolean signed = allowAuthentication ? BetterPvSessionAuth.applyAuthHeaders(request, uri, scope, budget, correlationId)
 				: BetterPvSessionAuth.applyCachedAuthHeaders(request, uri, scope, correlationId);
 			if (!signed) {
@@ -82,7 +83,7 @@ public final class ProtectedGet {
 			HttpResponse<String> response;
 			try {
 				response = HypixelApiClient.http().send(signedRequest,
-					HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), HypixelApiClient.MAX_RESPONSE_BYTES));
+					VyrivHttp.restrictionAware(HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), HypixelApiClient.MAX_RESPONSE_BYTES)));
 			} catch (IOException exception) {
 				ProtectedGetTrace.failure(signedRequest, attempt, started, "awaiting_response", exception);
 				throw exception;

@@ -2,6 +2,7 @@ package dev.vy.betterpv.client.cosmetics;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.vy.betterpv.client.texture.ClientTextureCache;
+import dev.vy.betterpv.http.VyrivHttp;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -62,14 +63,13 @@ final class CapeTextureManager {
 			if (!allowedCape(uri)) {
 				throw new IOException("Cape URL is outside the approved asset origins");
 			}
-			HttpRequest request = HttpRequest.newBuilder()
-				.uri(uri)
+			HttpRequest request = VyrivHttp.request(uri)
 				.timeout(Duration.ofSeconds(15))
 				.header("accept", "image/png,image/*;q=0.8,*/*;q=0.1")
 				.GET()
 				.build();
 			HttpResponse<byte[]> response = HTTP.send(request,
-				HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MAX_CAPE_BYTES));
+				HttpResponse.BodyHandlers.limiting(VyrivHttp.binaryBody(), MAX_CAPE_BYTES));
 			if (response.statusCode() != 200) {
 				throw new IOException("unexpected HTTP " + response.statusCode());
 			}

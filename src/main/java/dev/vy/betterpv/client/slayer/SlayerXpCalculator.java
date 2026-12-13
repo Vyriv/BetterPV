@@ -10,16 +10,24 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 public final class SlayerXpCalculator {
-	public static int baseQuestCost(int tier) {
-		return tier > 0 && tier <= QUEST_COSTS.length ? QUEST_COSTS[tier - 1] : 0;
-	}
-
 	private static final int[] QUEST_COSTS = { 2_000, 7_500, 20_000, 50_000, 100_000 };
+	private static final int[] BLAZE_QUEST_COSTS = { 10_000, 25_000, 60_000, 150_000 };
+	private static final int[] VAMPIRE_QUEST_COSTS = { 2_000, 4_000, 5_000, 7_000, 10_000 };
+
+	public static int baseQuestCost(String slayerId, int tier) {
+		int[] costs = switch (slayerId) {
+			case "blaze" -> BLAZE_QUEST_COSTS;
+			case "vampire" -> VAMPIRE_QUEST_COSTS;
+			default -> QUEST_COSTS;
+		};
+		if ("enderman".equals(slayerId) && tier > 4) return 0;
+		return tier > 0 && tier <= costs.length ? costs[tier - 1] : 0;
+	}
 
 	private SlayerXpCalculator() {
 	}
 
-	public record TierLine(int tier, long bosses, long coins, int color) {
+	public record TierLine(int tier, long bosses, long cost, int color) {
 	}
 
 	public record Result(
@@ -70,15 +78,16 @@ public final class SlayerXpCalculator {
 			limit = Math.min(limit, bossXp.size());
 		}
 		for (int i = 0; i < limit; i++) {
-			int cost = baseQuestCost(i + 1);
+			int cost = baseQuestCost(id, i + 1);
+			if (cost == 0) break;
 			float baseXp = bossXp == null ? 0F : bossXp.get(i).getAsFloat();
 			float perBoss = (float) (baseXp * xpMult);
 			long bosses = 0L;
 			if (needXp > 0F && perBoss > 0F) {
 				bosses = (long) Math.ceil(needXp / perBoss);
 			}
-			long coins = Math.round(bosses * cost * priceMult);
-			lines.add(new TierLine(i + 1, bosses, coins, tierColor(i)));
+			long questCost = Math.round(bosses * cost * priceMult);
+			lines.add(new TierLine(i + 1, bosses, questCost, tierColor(i)));
 		}
 		return new Result(
 			id,

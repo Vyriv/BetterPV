@@ -156,12 +156,13 @@ public final class SlayerCalcOverlay {
 
 		PvDraw.text(g, font, "Bosses needed:", x, y, COLOR_HEADER);
 		y += lineH;
+		String currency = "vampire".equals(result.slayerId()) ? " Motes)" : " coins)";
 		for (SlayerXpCalculator.TierLine tier : result.tiers()) {
 			String left = "Tier " + roman(tier.tier()) + ": " + FormatUtil.commas(tier.bosses());
-			String coins = "(" + FormatUtil.commas(tier.coins()) + " coins)";
-			int coinW = font.width(coins);
-			PvDraw.text(g, font, PvDraw.styled(trim(font, left, innerW - coinW - 6), tier.color(), true), x, y);
-			PvDraw.textRight(g, font, coins, x + innerW, y, COLOR_COIN);
+			String cost = "(" + FormatUtil.commas(tier.cost()) + currency;
+			int costWidth = font.width(cost);
+			PvDraw.text(g, font, PvDraw.styled(trim(font, left, innerW - costWidth - 6), tier.color(), true), x, y);
+			PvDraw.textRight(g, font, cost, x + innerW, y, COLOR_COIN);
 			y += lineH;
 		}
 

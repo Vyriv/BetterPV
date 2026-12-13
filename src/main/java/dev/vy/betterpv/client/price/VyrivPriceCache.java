@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.http.VyrivHttp;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -48,15 +49,16 @@ public final class VyrivPriceCache {
 
 	private static void refreshSafely() {
 		try {
-			refresh();
+			refresh(PRICES_URI);
 		} catch (Exception exception) {
 			BetterPV.LOGGER.warn("Failed to refresh Vyriv prices", exception);
 		}
 	}
 
-	private static void refresh() throws IOException, InterruptedException {
-		HttpRequest request = HttpRequest.newBuilder(PRICES_URI).timeout(TIMEOUT).GET().build();
-		HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+	static void refresh(URI uri) throws IOException, InterruptedException {
+		HttpRequest request = VyrivHttp.request(uri).timeout(TIMEOUT).GET().build();
+		HttpResponse<String> response = HTTP.send(request, VyrivHttp.textBody());
+		if (VyrivHttp.restrictionMessage(response.statusCode(), response.body()) != null) return;
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			throw new IOException("Vyriv prices HTTP " + response.statusCode());
 		}

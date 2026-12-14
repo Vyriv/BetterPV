@@ -3,6 +3,8 @@ package dev.vy.betterpv.client.neu;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.BetterPV;
+import dev.vy.betterpv.client.data.PetRarity;
+import com.mojang.brigadier.StringReader;
 import dev.vy.betterpv.client.data.AttributeShardsData;
 import dev.vy.betterpv.client.data.BestiaryData;
 import dev.vy.betterpv.client.data.ForagingHotfData;
@@ -50,6 +52,7 @@ public final class NeuRepoCache {
 	private static final Duration ITEM_TIMEOUT = Duration.ofSeconds(8);
 	private static final long REFRESH_HOURS = 24L;
 	private static final String UPDATED_AT = "updated-at.txt";
+	private static final String REPO_REVISION = "revision.txt";
 
 	private static final HttpClient HTTP = HttpClient.newBuilder()
 		.connectTimeout(Duration.ofSeconds(10))
@@ -66,12 +69,63 @@ public final class NeuRepoCache {
 		return t;
 	});
 
-	private static final Map<String, JsonObject> ITEMS = new ConcurrentHashMap<>();
+	private static volatile Map<String, JsonObject> ITEMS = new ConcurrentHashMap<>();
 	private static final Map<String, Boolean> MISS = new ConcurrentHashMap<>();
 	private static final AtomicBoolean FULL_LOAD_STARTED = new AtomicBoolean(false);
 	private static final AtomicBoolean REFRESH_IN_FLIGHT = new AtomicBoolean(false);
 	private static final Object FULL_LOAD_LOCK = new Object();
 	private static volatile boolean fullLoadDone;
+	private static volatile PetData petData = PetData.empty();
+
+	/** A coherent, in-memory view. Item JSON and constants are read-only to consumers. */
+	public record PetData(Map<String, JsonObject> items, JsonObject numbers, Map<String, String> petAliases) {
+		private static final java.util.regex.Pattern PET_INFO = java.util.regex.Pattern.compile(
+			"(?:\\{|,)\\s*(?:petInfo|\"petInfo\")\\s*:\\s*");
+
+		public PetData(Map<String, JsonObject> items, JsonObject numbers) {
+			this(Map.copyOf(items), numbers, findPetAliases(items));
+		}
+
+		static PetData empty() {
+			return new PetData(Map.of(), new JsonObject());
+		}
+
+		// Old NEU items sometimes encode the right pet and tier inside petInfo
+		// while their filename and numeric definitions use the wrong tier.
+		private static Map<String, String> findPetAliases(Map<String, JsonObject> items) {
+			Map<String, String> aliases = new java.util.HashMap<>();
+			for (var entry : items.entrySet()) {
+				String id = entry.getKey();
+				int suffix = id.lastIndexOf(';');
+				if (suffix < 1 || suffix != id.length() - 2) continue;
+				int fileTier = id.charAt(suffix + 1) - '0';
+				if (fileTier < 0 || fileTier >= PetRarity.TIERS.size()) continue;
+				if (!(entry.getValue().get("nbttag") instanceof com.google.gson.JsonPrimitive tag)) continue;
+				var name = PET_INFO.matcher(tag.getAsString());
+				if (!name.find()) continue;
+				try {
+					StringReader reader = new StringReader(tag.getAsString());
+					reader.setCursor(name.end());
+					if (!(JsonParser.parseString(reader.readQuotedString()) instanceof JsonObject pet)
+						|| !(pet.get("type") instanceof com.google.gson.JsonPrimitive type)
+						|| !(pet.get("tier") instanceof com.google.gson.JsonPrimitive tier)
+						|| !id.substring(0, suffix).equals(type.getAsString())) continue;
+					int index = PetRarity.TIERS.indexOf(tier.getAsString());
+					if (index < 0) continue;
+					String declaredId = PetRarity.itemId(type.getAsString(), index);
+					if (!items.containsKey(declaredId)) aliases.merge(declaredId, id, (first, second) -> "");
+				} catch (com.mojang.brigadier.exceptions.CommandSyntaxException | com.google.gson.JsonParseException ignored) {
+					// A malformed identity cannot authorize a rarity alias.
+				}
+			}
+			aliases.values().removeIf(String::isEmpty);
+			return Map.copyOf(aliases);
+		}
+	}
+
+	public static PetData petData() {
+		return petData;
+	}
 
 	private NeuRepoCache() {
 	}
@@ -82,7 +136,7 @@ public final class NeuRepoCache {
 		}
 		EXECUTOR.execute(NeuRepoCache::loadFullRepoSafely);
 		SCHEDULER.scheduleAtFixedRate(
-			NeuRepoCache::refreshIfStaleSafely, REFRESH_HOURS, REFRESH_HOURS, TimeUnit.HOURS
+			NeuRepoCache::refreshIfStaleSafely, 15, 15, TimeUnit.MINUTES
 		);
 	}
 
@@ -442,7 +496,8 @@ public final class NeuRepoCache {
 	}
 
 	private static JsonObject fetchOne(String key) {
-		JsonObject existing = ITEMS.get(key);
+		Map<String, JsonObject> items = ITEMS;
+		JsonObject existing = items.get(key);
 		if (existing != null) {
 			return existing;
 		}
@@ -457,14 +512,14 @@ public final class NeuRepoCache {
 				.build();
 			HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), 4L * 1024 * 1024));
 			if (response.statusCode() == 404) {
-				MISS.put(key, true);
+				if (items == ITEMS) MISS.put(key, true);
 				return null;
 			}
 			if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null || response.body().isBlank()) {
 				return null;
 			}
 			JsonObject object = JsonParser.parseString(response.body()).getAsJsonObject();
-			ITEMS.put(key, object);
+			items.putIfAbsent(key, object);
 			return object;
 		} catch (Exception exception) {
 			BetterPV.LOGGER.debug("NEU item fetch failed for {}", key, exception);
@@ -498,19 +553,16 @@ public final class NeuRepoCache {
 				}
 				if (!recovered) {
 					BetterPV.LOGGER.info("Downloading NotEnoughUpdates-REPO…");
-					downloadAndExtract(base);
+					downloadAndExtract(base, upstreamRevision());
 				}
 				writeUpdatedAt(base);
 			}
 		});
-		if (!NeuRepoStore.isValidRepoContent(repoRoot)) {
-			return;
-		}
 		int before = ITEMS.size();
-		int indexed = indexRepoItems(repoRoot);
+		int indexed = NeuRepoStore.withExclusiveLock(base, () -> indexRepoItems(repoRoot));
 		BetterPV.LOGGER.info("NEU-REPO ready ({} items, +{})", indexed, Math.max(0, indexed - before));
 		reloadDependentCaches();
-		if (needsRefresh(base)) {
+		if (petData.numbers().isEmpty() || needsRefresh(base)) {
 			refreshInBackground(base);
 		}
 	}
@@ -518,8 +570,7 @@ public final class NeuRepoCache {
 	private static void refreshIfStaleSafely() {
 		try {
 			Path base = Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo");
-			Path repoRoot = NeuRepoStore.liveRoot(base);
-			if (!Files.isDirectory(repoRoot.resolve("items")) || !needsRefresh(base)) {
+			if (!fullLoadDone || (!petData.numbers().isEmpty() && !needsRefresh(base))) {
 				return;
 			}
 			refreshInBackground(base);
@@ -535,12 +586,16 @@ public final class NeuRepoCache {
 		EXECUTOR.execute(() -> {
 			try {
 				BetterPV.LOGGER.info("Updating NotEnoughUpdates-REPO…");
-				NeuRepoStore.withExclusiveLock(base, () -> {
-					downloadAndExtract(base);
+				int indexed = NeuRepoStore.withExclusiveLock(base, () -> {
+					Path live = NeuRepoStore.liveRoot(base);
+					String revision = upstreamRevision();
+					if (!hasRevision(live, revision)) {
+						downloadAndExtract(base, revision);
+					}
+					int count = indexRepoItems(live);
 					writeUpdatedAt(base);
+					return count;
 				});
-				Path repoRoot = NeuRepoStore.liveRoot(base);
-				int indexed = indexRepoItems(repoRoot);
 				reloadDependentCaches();
 				BetterPV.LOGGER.info("NEU-REPO updated ({} items)", indexed);
 			} catch (Exception exception) {
@@ -551,11 +606,8 @@ public final class NeuRepoCache {
 		});
 	}
 
-	private static boolean needsRefresh(Path base) {
-		Path repoRoot = NeuRepoStore.liveRoot(base);
-		if (!Files.isDirectory(repoRoot.resolve("items"))) {
-			return false;
-		}
+	static boolean needsRefresh(Path base) {
+		if (repoRevision(NeuRepoStore.liveRoot(base)) == null) return true;
 		try {
 			Path marker = RepositoryArchive.regularFile(base, UPDATED_AT);
 			if (marker == null || Files.size(marker) > 32) return true;
@@ -564,6 +616,42 @@ public final class NeuRepoCache {
 		} catch (Exception ignored) {
 			return true;
 		}
+	}
+
+	private static boolean hasRevision(Path root, String revision) {
+		if (!revision.equals(repoRevision(root)) || !NeuRepoStore.isValidRepoContent(root)) return false;
+		try {
+			readPetNumbers(root);
+			return true;
+		} catch (IOException invalid) {
+			return false;
+		}
+	}
+
+	private static String repoRevision(Path root) {
+		try {
+			Path file = RepositoryArchive.regularFile(root, REPO_REVISION);
+			if (file != null && Files.size(file) <= 64) {
+				String revision = Files.readString(file, StandardCharsets.UTF_8).trim();
+				if (revision.matches("[a-f0-9]{40}")) return revision;
+			}
+		} catch (IOException ignored) {
+		}
+		return null;
+	}
+
+	private static String upstreamRevision() throws IOException, InterruptedException {
+		URI uri = URI.create("https://api.github.com/repos/" + REPO_USER + "/" + REPO_NAME + "/commits/" + REPO_BRANCH);
+		HttpRequest request = HttpRequest.newBuilder(uri).timeout(ITEM_TIMEOUT)
+			.header("Accept", "application/vnd.github.sha")
+			.header("Cache-Control", "no-cache")
+			.GET().build();
+		var response = HTTP.send(request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), 4096));
+		String revision = response.body().trim();
+		if (response.statusCode() != 200 || !revision.matches("[a-f0-9]{40}")) {
+			throw new IOException("Could not resolve NEU repository revision (HTTP " + response.statusCode() + ")");
+		}
+		return revision;
 	}
 
 	private static void writeUpdatedAt(Path base) throws IOException {
@@ -576,7 +664,7 @@ public final class NeuRepoCache {
 		}
 	}
 
-	private static int indexRepoItems(Path repoRoot) throws IOException {
+	static int indexRepoItems(Path repoRoot) throws IOException {
 		Map<String, JsonObject> next = new ConcurrentHashMap<>();
 		try (var paths = Files.walk(repoRoot.resolve("items"))) {
 			paths.filter(path -> path.toString().endsWith(".json")).forEach(path -> {
@@ -595,10 +683,40 @@ public final class NeuRepoCache {
 				}
 			});
 		}
-		ITEMS.clear();
+		if (next.isEmpty()) throw new IOException("NEU repository item index is empty");
+		PetData nextPetData = petData;
+		try {
+			nextPetData = readPetData(repoRoot, next);
+		} catch (IOException exception) {
+			BetterPV.LOGGER.warn("Could not read NEU pet data (keeping the previous pet snapshot)", exception);
+		}
+		ITEMS = next;
+		petData = nextPetData;
 		MISS.clear();
-		ITEMS.putAll(next);
+		displayNameIndexSize = -1;
 		return next.size();
+	}
+
+	static PetData readPetData(Path repoRoot, Map<String, JsonObject> items) throws IOException {
+		return new PetData(items, readPetNumbers(repoRoot));
+	}
+
+	private static JsonObject readPetNumbers(Path repoRoot) throws IOException {
+		Path path = constant(repoRoot, "petnums.json");
+		if (path == null || Files.size(path) > MAX_REPO_FILE_BYTES) {
+			throw new IOException("NEU petnums.json is missing or too large");
+		}
+		try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+			if (JsonParser.parseReader(reader) instanceof JsonObject numbers && !numbers.isEmpty()
+				&& numbers.entrySet().stream().anyMatch(entry -> entry.getValue() instanceof JsonObject tiers
+					&& tiers.entrySet().stream().anyMatch(tier -> tier.getValue() instanceof JsonObject levels
+						&& levels.get("1") instanceof JsonObject && levels.get("100") instanceof JsonObject))) {
+				return numbers;
+			}
+			throw new IOException("NEU petnums.json has no level definitions");
+		} catch (com.google.gson.JsonParseException exception) {
+			throw new IOException("Invalid NEU petnums.json", exception);
+		}
 	}
 
 	private static void reloadDependentCaches() {
@@ -619,8 +737,8 @@ public final class NeuRepoCache {
 	}
 
 	/** Dynamic repository trusted via the canonical GitHub repository over HTTPS. */
-	private static void downloadAndExtract(Path base) throws IOException, InterruptedException {
-		URI uri = URI.create("https://codeload.github.com/" + REPO_USER + "/" + REPO_NAME + "/zip/refs/heads/" + REPO_BRANCH);
+	private static void downloadAndExtract(Path base, String revision) throws IOException, InterruptedException {
+		URI uri = URI.create("https://codeload.github.com/" + REPO_USER + "/" + REPO_NAME + "/zip/" + revision);
 		Path zip = Files.createTempFile(base, "repo-download-", ".part");
 		Path extracted = null;
 		try {
@@ -629,12 +747,14 @@ public final class NeuRepoCache {
 				HttpResponse.BodyHandlers.ofFile(zip), MAX_DOWNLOAD_BYTES));
 			if (response.statusCode() != 200) throw new IOException("NEU archive HTTP " + response.statusCode());
 			extracted = Files.createTempDirectory(base, "repo-extract-");
-			String wrapper = REPO_NAME + "-" + REPO_BRANCH + "/";
+			String wrapper = REPO_NAME + "-" + revision + "/";
 			RepositoryArchive.extract(zip, extracted, name -> name.endsWith(".json")
 				&& (name.startsWith(wrapper + "items/") || name.startsWith(wrapper + "constants/")),
 				MAX_EXTRACTED_BYTES, MAX_ENTRIES, MAX_REPO_FILE_BYTES);
-			Path staged = extracted.resolve(REPO_NAME + "-" + REPO_BRANCH);
+			Path staged = extracted.resolve(REPO_NAME + "-" + revision);
 			if (!NeuRepoStore.isValidRepoContent(staged)) throw new IOException("NEU archive missing items/constants");
+			readPetNumbers(staged);
+			Files.writeString(staged.resolve(REPO_REVISION), revision, StandardCharsets.UTF_8);
 			NeuRepoStore.promote(staged, base);
 		} finally {
 			try {

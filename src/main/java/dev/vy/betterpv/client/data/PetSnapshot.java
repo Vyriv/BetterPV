@@ -231,7 +231,7 @@ public final class PetSnapshot {
 		}
 		String type = pet.get("type").getAsString();
 		String tier = pet.has("tier") && pet.get("tier").isJsonPrimitive() ? pet.get("tier").getAsString() : "COMMON";
-		int tierIndex = petTierIndex(tier);
+		int tierIndex = PetRarity.index(tier);
 		String neuId = neuIdFor(type, tierIndex);
 		PetWorth.LevelInfo info = PetWorth.levelInfo(pet);
 		boolean active = pet.has("active") && pet.get("active").isJsonPrimitive() && pet.get("active").getAsBoolean();
@@ -267,40 +267,8 @@ public final class PetSnapshot {
 		);
 	}
 
-	private static int petTierIndex(String tier) {
-		if (tier == null) {
-			return 0;
-		}
-		return switch (tier.toUpperCase(Locale.ROOT)) {
-			case "COMMON" -> 0;
-			case "UNCOMMON" -> 1;
-			case "RARE" -> 2;
-			case "EPIC" -> 3;
-			case "LEGENDARY" -> 4;
-			case "MYTHIC" -> 5;
-			case "DIVINE" -> 6;
-			case "SPECIAL" -> 7;
-			case "VERY_SPECIAL" -> 8;
-			default -> 4;
-		};
-	}
-
-	// NEU only ships some pets at a few tiers (Phoenix is SPECIAL/VERY_SPECIAL there), so fall back to
-	// the closest tier NEU actually has when the API rarity isn't in the repo.
 	static String neuIdFor(String type, int tierIndex) {
-		String base = type.toUpperCase(Locale.ROOT);
-		String exact = base + ";" + tierIndex;
-		if (!NeuRepoCache.isReady() || NeuRepoCache.get(exact) != null) {
-			return exact;
-		}
-		for (int d = 1; d <= 8; d++) {
-			for (int idx : new int[] { tierIndex + d, tierIndex - d }) {
-				if (idx >= 0 && idx <= 8 && NeuRepoCache.get(base + ";" + idx) != null) {
-					return base + ";" + idx;
-				}
-			}
-		}
-		return exact;
+		return PetLoreResolver.itemId(type, tierIndex, NeuRepoCache.petData());
 	}
 
 	private static int intOf(JsonObject obj, String key) {

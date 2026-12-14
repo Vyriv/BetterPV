@@ -4,6 +4,7 @@ import dev.vy.betterpv.client.data.FormatUtil;
 import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.data.PetListRules;
 import dev.vy.betterpv.client.data.PetLoreResolver;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.data.PetSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.VisibleRows;
@@ -92,6 +93,16 @@ public final class PetsPage {
 		this.snapshot = snapshot == null ? PetSnapshot.empty() : snapshot;
 		this.scroll = 0;
 		SkyBlockItemFactory.prefetchPets(this.snapshot);
+		this.sorted = sortPets(PetListRules.visibleOwned(this.snapshot.pets()), this.sortMode);
+		this.selected = this.sorted.isEmpty() ? -1 : 0;
+		updateCatalogue(NeuRepoCache.petData());
+	}
+
+	private NeuRepoCache.PetData petData;
+
+	private void updateCatalogue(NeuRepoCache.PetData data) {
+		this.petData = data;
+		var types = PetLoreResolver.petTypes(data);
 		java.util.Set<String> owned = new java.util.HashSet<>();
 		java.util.Map<String, Integer> ownedBestTier = new java.util.HashMap<>();
 		for (PetSnapshot.Entry pet : this.snapshot.pets()) {
@@ -100,24 +111,22 @@ public final class PetsPage {
 			ownedBestTier.merge(key, pet.tierIndex(), Math::max);
 		}
 		var completion = PetListRules.completion(this.snapshot.pets(),
-			PetLoreResolver.petTypes().stream().map(PetLoreResolver.PetType::type).toList());
+			types.stream().map(PetLoreResolver.PetType::type).toList());
 		this.speciesOwned = completion.owned();
 		this.speciesMaxed = completion.maxed();
 		this.speciesTotal = completion.total();
 		List<PetLoreResolver.PetType> missing = new ArrayList<>();
 		this.upgradeable.clear();
-		for (PetLoreResolver.PetType type : PetLoreResolver.petTypes()) {
+		for (PetLoreResolver.PetType type : types) {
 			String key = type.type().toUpperCase(Locale.ROOT);
 			Integer have = ownedBestTier.get(key);
 			boolean missingHighest = have == null || have < type.tierIndex();
 			if (missingHighest && PetListRules.showAsMissing(key, owned)) {
 				missing.add(type);
-				if (have != null && PetLoreResolver.canUpgrade(type, have)) this.upgradeable.add(type);
+				if (have != null && PetLoreResolver.canUpgrade(type, have, data)) this.upgradeable.add(type);
 			}
 		}
 		this.missingPets = missing;
-		this.sorted = sortPets(PetListRules.visibleOwned(this.snapshot.pets()), this.sortMode);
-		this.selected = this.sorted.isEmpty() ? -1 : 0;
 	}
 
 	public void render(
@@ -132,6 +141,8 @@ public final class PetsPage {
 		int screenW,
 		int screenH
 	) {
+		var latest = NeuRepoCache.petData();
+		if (latest != this.petData) updateCatalogue(latest);
 		this.hits.clear();
 		this.xpHover = null;
 		this.xpBarW = 0;
@@ -370,13 +381,14 @@ public final class PetsPage {
 		PvDraw.fill(g, sx, sy, slot, slot, bg);
 		g.outline(sx, sy, slot, slot, border);
 
-		ItemStack icon = petIcon(pet);
+		String itemId = PetLoreResolver.itemId(pet.type(), pet.tierIndex(), this.petData);
+		ItemStack icon = petIcon(pet, itemId);
 		// Native 16px only - fractional upscale softens skull / pet textures.
 		int draw = ITEM_ICON;
 		int ix = sx + (slot - draw) / 2;
 		// Nudge icon up 1px so level "100" sits in the bottom band without crowding.
 		int iy = sy + Math.max(1, (slot - draw) / 2 - 1);
-		SkyBlockIconRenderer.draw(g, icon, pet.neuId(), ix, iy, draw);
+		SkyBlockIconRenderer.draw(g, icon, itemId, ix, iy, draw);
 
 		String level = String.valueOf(pet.level());
 		int levelY = sy + slot - font.lineHeight;
@@ -390,11 +402,12 @@ public final class PetsPage {
 			this.hits.add(new SlotHit(sx, hitTop, slot, hitBottom - hitTop, index));
 		}
 		if (hovered) {
+			var tooltip = PetLoreResolver.tooltip(pet, this.petData);
 			InventorySnapshot.Slot petSlot = new InventorySnapshot.Slot(
-				pet.neuId(),
+				tooltip.itemId(),
 				1,
-				PetLoreResolver.loreFor(pet),
-				PetLoreResolver.displayNameFor(pet),
+				tooltip.lore(),
+				tooltip.name(),
 				null,
 				null,
 				null
@@ -457,8 +470,9 @@ public final class PetsPage {
 		}
 		PetSnapshot.Entry pet = sortedPets().get(this.selected);
 
-		ItemStack icon = petIcon(pet);
-		SkyBlockIconRenderer.draw(g, icon, pet.neuId(), cx, cy, ITEM_ICON);
+		String itemId = PetLoreResolver.itemId(pet.type(), pet.tierIndex(), this.petData);
+		ItemStack icon = petIcon(pet, itemId);
+		SkyBlockIconRenderer.draw(g, icon, itemId, cx, cy, ITEM_ICON);
 		PvDraw.text(
 			g,
 			font,
@@ -555,14 +569,14 @@ public final class PetsPage {
 		);
 	}
 
-	private static ItemStack petIcon(PetSnapshot.Entry pet) {
+	private static ItemStack petIcon(PetSnapshot.Entry pet, String itemId) {
 		if (pet.hasSkin()) {
 			ItemStack skin = SkyBlockItemFactory.iconStack("PET_SKIN_" + pet.skin().toUpperCase(Locale.ROOT));
 			if (!skin.isEmpty() && !skin.is(Items.PAPER)) {
 				return skin;
 			}
 		}
-		return SkyBlockItemFactory.iconStack(pet.neuId());
+		return SkyBlockItemFactory.iconStack(itemId);
 	}
 
 	private static int row(GuiGraphicsExtractor g, Font font, String label, String value, int x, int y, int w, int valueColor) {

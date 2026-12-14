@@ -3,19 +3,15 @@ package dev.vy.betterpv.client.data;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.vy.betterpv.client.neu.NeuRepoCache;
 import dev.vy.betterpv.client.price.HypixelItemsCache;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,85 +20,150 @@ import java.util.regex.Pattern;
  * {@code constants/petnums.json}, matching NotEnoughUpdates' interpolation.
  */
 public final class PetLoreResolver {
-	private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z0-9_]+)\\}|<([A-Za-z0-9_]+)>|\\(([0-9]+)\\)");
-	private static volatile JsonObject petnumsCache;
+	private static final Pattern PLACEHOLDER = Pattern.compile("([+-])?(?:\\{([^{}]+)\\}|<([A-Za-z0-9_]+)>|\\(([0-9]+)\\))");
 
 	private PetLoreResolver() {
 	}
 
+	public record Tooltip(String itemId, String name, List<String> lore) {
+	}
+
 	public static List<String> loreFor(PetSnapshot.Entry pet) {
-		if (pet == null) {
-			return List.of();
-		}
-		List<String> raw = neuLore(pet.neuId());
-		Map<String, String> replacements = loreReplacements(pet.type(), pet.tier(), pet.level());
-		List<String> out = new ArrayList<>(raw.size());
-		for (String line : raw) {
-			out.add(apply(line, replacements, pet.level()));
-		}
-		if (pet.hasHeldItem()) {
-			out.add("");
-			out.add("§7Held Item: §a" + heldItemName(pet.heldItem()));
-		}
-		if (pet.candyUsed() > 0) {
-			out.add("§7Candy Used: §a" + pet.candyUsed());
-		}
-		return out;
+		return pet == null ? List.of() : tooltip(pet, NeuRepoCache.petData()).lore();
 	}
 
 	public static String displayNameFor(PetSnapshot.Entry pet) {
-		if (pet == null) {
-			return "";
-		}
-		String tierColor = tierColor(pet.tier());
-		JsonObject neu = NeuRepoCache.get(pet.neuId());
-		if (neu != null && neu.has("displayname") && neu.get("displayname").isJsonPrimitive()) {
-			String name = neu.get("displayname").getAsString();
-			if (name != null && !name.isBlank()) {
-				return apply(name, Map.of(), pet.level());
+		return pet == null ? "" : displayName(pet, NeuRepoCache.petData());
+	}
+
+	public static Tooltip tooltip(PetSnapshot.Entry pet, NeuRepoCache.PetData data) {
+		String exact = PetRarity.itemId(pet.type(), pet.tierIndex());
+		String id = itemId(pet.type(), pet.tierIndex(), data);
+		JsonObject item = data.items().get(data.petAliases().getOrDefault(exact, exact));
+		String numbersTier = numbersTier(pet.type(), pet.tier(), data);
+		Map<String, String> replacements = loreReplacements(data.numbers(), pet.type(), numbersTier, pet.level());
+		List<String> lore = new ArrayList<>();
+		boolean unavailable = false;
+		boolean removedInstruction = false;
+		if (item != null && item.get("lore") instanceof JsonArray lines) {
+			for (JsonElement line : lines) {
+				if (!line.isJsonPrimitive()) continue;
+				String raw = line.getAsString();
+				String plain = PlayerStatsCalculator.stripFormatting(raw).trim();
+				if (plain.equals("Right-click to add this pet to your pet menu!")) {
+					removedInstruction = true;
+					continue;
+				}
+				if (removedInstruction && plain.isEmpty() && (lore.isEmpty() || lore.getLast().isEmpty())) continue;
+				removedInstruction = false;
+				ResolvedLine resolved = apply(raw, replacements, pet.level());
+				lore.add(resolved.text());
+				unavailable |= resolved.unavailable();
 			}
 		}
-		return "§7[Lvl " + pet.level() + "] " + tierColor + pet.displayName();
+		if (lore.isEmpty() || unavailable) lore.add("§8Some pet details are unavailable.");
+		if (pet.hasHeldItem()) {
+			lore.add("");
+			lore.add("§7Held Item: §a" + heldItemName(pet.heldItem()));
+		}
+		if (pet.candyUsed() > 0) lore.add("§7Candy Used: §a" + pet.candyUsed());
+		return new Tooltip(id, displayName(pet, data), List.copyOf(lore));
+	}
+
+	private static String displayName(PetSnapshot.Entry pet, NeuRepoCache.PetData data) {
+		String exact = PetRarity.itemId(pet.type(), pet.tierIndex());
+		JsonObject item = data.items().get(data.petAliases().getOrDefault(exact, exact));
+		if (item != null && item.get("displayname") instanceof com.google.gson.JsonPrimitive name
+			&& !name.getAsString().isBlank()) {
+			ResolvedLine resolved = apply(name.getAsString(), Map.of(), pet.level());
+			if (!resolved.unavailable()) return resolved.text();
+		}
+		return "§7[Lvl " + pet.level() + "] " + tierColor(pet.tier()) + pet.displayName();
+	}
+
+	public static String itemId(String type, int tierIndex, NeuRepoCache.PetData data) {
+		String exact = PetRarity.itemId(type, tierIndex);
+		if (data.items().containsKey(exact)) return exact;
+		String alias = data.petAliases().get(exact);
+		if (alias != null) return alias;
+		for (int distance = 1; distance < PetRarity.TIERS.size(); distance++) {
+			for (int index : new int[] {tierIndex + distance, tierIndex - distance}) {
+				if (index < 0 || index >= PetRarity.TIERS.size()) continue;
+				String candidate = PetRarity.itemId(type, index);
+				if (data.items().containsKey(candidate)) return candidate;
+			}
+		}
+		return exact;
+	}
+
+	static String numbersTier(String type, String tier, NeuRepoCache.PetData data) {
+		String requested = tier.toUpperCase(Locale.ROOT);
+		int index = PetRarity.TIERS.indexOf(requested);
+		if (index < 0) return requested;
+		String alias = data.petAliases().get(PetRarity.itemId(type, index));
+		if (alias == null) return requested;
+		if (data.numbers().get(type.toUpperCase(Locale.ROOT)) instanceof JsonObject tiers && !tiers.has(requested)) {
+			return PetRarity.TIERS.get(alias.charAt(alias.length() - 1) - '0');
+		}
+		return requested;
 	}
 
 	public record PetType(String type, String name, String tier, int tierIndex, String neuId) {
 	}
 
-	private static final String[] PET_TIERS = {"COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "DIVINE", "SPECIAL", "VERY_SPECIAL"};
-
-	/** Every pet type in NEU petnums.json at its highest tier, sorted by name. */
+	/** Highest repository rarity per species, including pets with static lore. */
 	public static List<PetType> petTypes() {
-		List<PetType> out = new ArrayList<>();
-		for (Map.Entry<String, JsonElement> e : petnums().entrySet()) {
-			if (!e.getValue().isJsonObject()) continue;
-			JsonObject tiers = e.getValue().getAsJsonObject();
-			int best = -1;
-			for (int i = PET_TIERS.length - 1; i >= 0; i--) {
-				if (tiers.has(PET_TIERS[i])) {
-					best = i;
-					break;
+		return petTypes(NeuRepoCache.petData());
+	}
+
+	public static List<PetType> petTypes(NeuRepoCache.PetData data) {
+		Map<String, Integer> highest = new HashMap<>();
+		Map<String, Integer> declaredTiers = new HashMap<>();
+		data.petAliases().forEach((canonical, alias) -> declaredTiers.put(alias, canonical.charAt(canonical.length() - 1) - '0'));
+		for (var entry : data.numbers().entrySet()) {
+			if (!(entry.getValue() instanceof JsonObject tiers)) continue;
+			for (int index = 0; index < PetRarity.TIERS.size(); index++) {
+				if (tiers.get(PetRarity.TIERS.get(index)) instanceof JsonObject) {
+					highest.merge(entry.getKey(), declaredTiers.getOrDefault(PetRarity.itemId(entry.getKey(), index), index), Math::max);
 				}
 			}
-			if (best < 0) continue;
-			String type = e.getKey();
-			String neuId = type + ";" + best;
+		}
+		for (var entry : data.items().entrySet()) {
+			String id = entry.getKey();
+			int separator = id.lastIndexOf(';');
+			if (separator < 1 || separator != id.length() - 2) continue;
+			int index = Character.digit(id.charAt(separator + 1), 10);
+			if (index < 0 || index >= PetRarity.TIERS.size()) continue;
+			if (entry.getValue().get("displayname") instanceof com.google.gson.JsonPrimitive name
+				&& name.getAsString().toUpperCase(Locale.ROOT).contains("[LVL {LVL}]")) {
+				highest.merge(id.substring(0, separator), declaredTiers.getOrDefault(id, index), Math::max);
+			}
+		}
+		List<PetType> result = new ArrayList<>();
+		highest.forEach((type, index) -> {
+			String exact = PetRarity.itemId(type, index);
+			String id = data.petAliases().getOrDefault(exact, exact);
 			String name = prettyId(type);
-			JsonObject neu = NeuRepoCache.get(neuId);
-			if (neu != null && neu.has("displayname") && neu.get("displayname").isJsonPrimitive()) {
-				String raw = neu.get("displayname").getAsString();
+			JsonObject item = data.items().get(id);
+			if (item != null && item.get("displayname") instanceof com.google.gson.JsonPrimitive display) {
+				String raw = display.getAsString();
 				int bracket = raw.indexOf("] ");
 				String stripped = (bracket >= 0 ? raw.substring(bracket + 2) : raw).replaceAll("§.", "").trim();
 				if (!stripped.isEmpty()) name = stripped;
 			}
-			out.add(new PetType(type, name, PET_TIERS[best], best, neuId));
-		}
-		out.sort(java.util.Comparator.comparing((PetType p) -> p.name().toLowerCase(Locale.ROOT)));
-		return out;
+			result.add(new PetType(type, name, PetRarity.TIERS.get(index), index, id));
+		});
+		result.sort(java.util.Comparator.comparing(PetType::name, String.CASE_INSENSITIVE_ORDER).thenComparing(PetType::type));
+		return result;
 	}
 
 	/** Follow documented same-species Kat recipes, including recipes requiring an upgrade item. */
 	public static boolean canUpgrade(PetType target, int ownedTier) {
-		return canUpgrade(target, ownedTier, NeuRepoCache::get);
+		return canUpgrade(target, ownedTier, NeuRepoCache.petData());
+	}
+
+	public static boolean canUpgrade(PetType target, int ownedTier, NeuRepoCache.PetData data) {
+		return canUpgrade(target, ownedTier, data.items()::get);
 	}
 
 	static boolean canUpgrade(PetType target, int ownedTier, java.util.function.Function<String, JsonObject> catalog) {
@@ -128,197 +189,134 @@ public final class PetLoreResolver {
 		return true;
 	}
 
-	private static List<String> neuLore(String neuId) {
-		JsonObject neu = NeuRepoCache.get(neuId);
-		if (neu == null || !neu.has("lore") || !neu.get("lore").isJsonArray()) {
-			return List.of();
-		}
-		List<String> lore = new ArrayList<>();
-		for (JsonElement el : neu.getAsJsonArray("lore")) {
-			if (el != null && el.isJsonPrimitive()) {
-				String line = el.getAsString();
-				lore.add(line == null ? "" : line);
-			}
-		}
-		return lore;
+	private record LevelNumbers(JsonObject low, JsonObject high, Scale scale) {
 	}
 
-	private static Map<String, String> loreReplacements(String type, String tier, int level) {
-		Map<String, String> out = new HashMap<>();
-		JsonObject petnums = petnums();
-		if (petnums == null || type == null || type.isBlank()) {
-			return out;
-		}
-		if (!petnums.has(type) || !petnums.get(type).isJsonObject()) {
-			return out;
-		}
-		JsonObject byTier = petnums.getAsJsonObject(type);
-		String tierKey = tier == null || tier.isBlank() ? "COMMON" : tier.toUpperCase(Locale.ROOT);
-		if (!byTier.has(tierKey) || !byTier.get(tierKey).isJsonObject()) {
-			return out;
-		}
-		JsonObject tierObj = byTier.getAsJsonObject(tierKey);
-		int numsLevel = numsLevelFor(tierObj, level);
-
-		List<Integer> keys = levelKeys(tierObj);
-		if (keys.isEmpty()) {
-			return out;
-		}
-		int lo = keys.get(0);
-		int hi = keys.get(keys.size() - 1);
-		for (int key : keys) {
-			if (key <= numsLevel) {
-				lo = key;
-			}
-			if (key >= numsLevel) {
-				hi = key;
-				break;
-			}
-		}
-		JsonObject low = tierObj.getAsJsonObject(String.valueOf(lo));
-		JsonObject high = tierObj.getAsJsonObject(String.valueOf(hi));
-		double t = (lo == hi || numsLevel <= lo) ? 0.0
-			: (numsLevel >= hi) ? 1.0
-			: (numsLevel - lo) / (double) (hi - lo);
-
-		Map<String, Double> lowStats = readStatNums(low);
-		Map<String, Double> highStats = readStatNums(high);
-		Set<String> statIds = new LinkedHashSet<>();
-		statIds.addAll(lowStats.keySet());
-		statIds.addAll(highStats.keySet());
-		for (String id : statIds) {
-			double a = lowStats.getOrDefault(id, 0.0);
-			double b = highStats.getOrDefault(id, 0.0);
-			out.put(id.toUpperCase(Locale.ROOT), formatNum(a + (b - a) * t));
-		}
-
-		List<Double> lowOther = readOtherNums(low);
-		List<Double> highOther = readOtherNums(high);
-		int n = Math.max(lowOther.size(), highOther.size());
-		for (int i = 0; i < n; i++) {
-			double a = i < lowOther.size() ? lowOther.get(i) : 0.0;
-			double b = i < highOther.size() ? highOther.get(i) : a;
-			out.put(String.valueOf(i), formatNum(a + (b - a) * t));
-		}
-		return out;
+	private static LevelNumbers levelNumbers(JsonObject numbers, String type, String tier, int level) {
+		if (!(numbers.get(type.toUpperCase(Locale.ROOT)) instanceof JsonObject tiers)
+			|| !(tiers.get(tier.toUpperCase(Locale.ROOT)) instanceof JsonObject definition)
+			|| !(definition.get("1") instanceof JsonObject low)
+			|| !(definition.get("100") instanceof JsonObject high)) return null;
+		Scale scale = scale(definition, level);
+		return scale == null ? null : new LevelNumbers(low, high, scale);
 	}
 
-	/**
-	 * NEU {@code stats_levelling_curve} e.g. {@code 101:200:1} maps pet level 101→1 … 200→100.
-	 */
-	private static int numsLevelFor(JsonObject tierObj, int petLevel) {
-		int level = Math.max(1, petLevel);
-		if (tierObj != null && tierObj.has("stats_levelling_curve")
-			&& tierObj.get("stats_levelling_curve").isJsonPrimitive()) {
-			String curve = tierObj.get("stats_levelling_curve").getAsString();
-			String[] parts = curve.split(":");
-			if (parts.length >= 2) {
-				try {
-					int start = Integer.parseInt(parts[0].trim());
-					int end = Integer.parseInt(parts[1].trim());
-					int offset = parts.length >= 3 ? Integer.parseInt(parts[2].trim()) : 1;
-					if (level >= start) {
-						int mapped = level - start + offset;
-						int maxMapped = end - start + offset;
-						return Math.max(offset, Math.min(maxMapped, mapped));
-					}
-				} catch (NumberFormatException ignored) {
-				}
-			}
-		}
-		return Math.min(100, level);
+	static Map<String, BigDecimal> namedNumbers(JsonObject numbers, String type, String tier, int level) {
+		return namedNumbers(levelNumbers(numbers, type, tier, level));
 	}
 
-	private static List<Integer> levelKeys(JsonObject tierObj) {
-		List<Integer> keys = new ArrayList<>();
-		for (var entry : tierObj.entrySet()) {
-			if (!entry.getValue().isJsonObject()) {
-				continue;
-			}
-			try {
-				keys.add(Integer.parseInt(entry.getKey()));
-			} catch (NumberFormatException ignored) {
+	private static Map<String, BigDecimal> namedNumbers(LevelNumbers numbers) {
+		Map<String, BigDecimal> result = new HashMap<>();
+		if (numbers != null && numbers.low().get("statNums") instanceof JsonObject from
+			&& numbers.high().get("statNums") instanceof JsonObject to) {
+			// At the last anchor, a stat may be present only in the high definition.
+			var keys = numbers.scale().step() == numbers.scale().steps() ? to.keySet() : from.keySet();
+			for (String key : keys) {
+				BigDecimal value = interpolate(from.get(key), to.get(key), numbers.scale());
+				if (value != null) result.put(key.toUpperCase(Locale.ROOT), value);
 			}
 		}
-		keys.sort(Integer::compareTo);
-		return keys;
+		return result;
 	}
 
-	private static Map<String, Double> readStatNums(JsonObject node) {
-		Map<String, Double> out = new HashMap<>();
-		if (node == null || !node.has("statNums") || !node.get("statNums").isJsonObject()) {
-			return out;
-		}
-		for (var entry : node.getAsJsonObject("statNums").entrySet()) {
-			if (entry.getValue().isJsonPrimitive()) {
-				try {
-					out.put(entry.getKey().toUpperCase(Locale.ROOT), entry.getValue().getAsDouble());
-				} catch (IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException ignored) {
-				}
+	private static Map<String, String> loreReplacements(JsonObject numbers, String type, String tier, int level) {
+		LevelNumbers values = levelNumbers(numbers, type, tier, level);
+		if (values == null) return Map.of();
+		Map<String, String> result = new HashMap<>();
+		namedNumbers(values).forEach((key, value) -> result.put(key, format(value)));
+		if (values.low().get("otherNums") instanceof JsonArray from && values.high().get("otherNums") instanceof JsonArray to) {
+			int count = Math.max(from.size(), to.size());
+			for (int index = 0; index < count; index++) {
+				JsonElement a = index < from.size() ? from.get(index) : null;
+				JsonElement b = index < to.size() ? to.get(index) : null;
+				BigDecimal value = interpolate(a, b, values.scale());
+				if (value != null) result.put(Integer.toString(index), format(value));
 			}
 		}
-		return out;
+		return result;
 	}
 
-	private static List<Double> readOtherNums(JsonObject node) {
-		List<Double> out = new ArrayList<>();
-		if (node == null || !node.has("otherNums") || !node.get("otherNums").isJsonArray()) {
-			return out;
-		}
-		JsonArray arr = node.getAsJsonArray("otherNums");
-		for (JsonElement el : arr) {
-			if (el != null && el.isJsonPrimitive()) {
-				try {
-					out.add(el.getAsDouble());
-				} catch (IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException ignored) {
-					out.add(0.0);
-				}
-			}
-		}
-		return out;
+	private record Scale(int step, int steps, boolean zero) {
 	}
 
-	private static String apply(String line, Map<String, String> replacements, int level) {
-		if (line == null) {
-			return "";
+	private static Scale scale(JsonObject definition, int level) {
+		JsonElement curve = definition.get("stats_levelling_curve");
+		if (curve == null) return new Scale(Math.clamp(level - 1, 0, 99), 99, false);
+		if (!curve.isJsonPrimitive()) return null;
+		String[] fields = curve.getAsString().split(":", -1);
+		if (fields.length != 3) return null;
+		try {
+			int start = Integer.parseInt(fields[0]);
+			int end = Integer.parseInt(fields[1]);
+			int mode = Integer.parseInt(fields[2]);
+			if (start < 1 || end <= start || (mode != 0 && mode != 1)) return null;
+			return new Scale(Math.clamp(level, start, end) - start, end - start, mode == 1 && level < start);
+		} catch (NumberFormatException ignored) {
+			return null;
 		}
-		String out = line
-			.replace("{LVL}", String.valueOf(level))
-			.replace("{Lvl}", String.valueOf(level));
-		if (replacements == null || replacements.isEmpty()) {
-			return out;
+	}
+
+	private static BigDecimal interpolate(JsonElement from, JsonElement to, Scale scale) {
+		BigDecimal low = number(from);
+		BigDecimal high = number(to);
+		if (!scale.zero() && scale.step() == 0) return low;
+		if (scale.step() == scale.steps()) return high;
+		if (low == null || high == null) return null;
+		if (scale.zero()) return BigDecimal.ZERO;
+		return low.multiply(BigDecimal.valueOf(scale.steps() - scale.step()))
+			.add(high.multiply(BigDecimal.valueOf(scale.step())))
+			.divide(BigDecimal.valueOf(scale.steps()), java.math.MathContext.DECIMAL128);
+	}
+
+	private static String format(BigDecimal value) {
+		// NEU floors to one decimal. Decimal arithmetic preserves exact tenth boundaries.
+		return value.setScale(1, RoundingMode.FLOOR).stripTrailingZeros().toPlainString();
+	}
+
+	private static BigDecimal number(JsonElement element) {
+		if (element == null || !element.isJsonPrimitive()) return null;
+		try {
+			BigDecimal value = element.getAsBigDecimal();
+			// Bound the precision and exponent before doing arithmetic on repository data.
+			return value.precision() <= 32 && Math.abs((long) value.scale()) <= 32 ? value : null;
+		} catch (NumberFormatException ignored) {
+			return null;
 		}
-		Matcher matcher = PLACEHOLDER.matcher(out);
-		StringBuffer sb = new StringBuffer();
+	}
+
+	private record ResolvedLine(String text, boolean unavailable) {
+	}
+
+	private static ResolvedLine apply(String line, Map<String, String> replacements, int level) {
+		Matcher matcher = PLACEHOLDER.matcher(line);
+		StringBuilder result = new StringBuilder();
+		boolean unavailable = false;
 		while (matcher.find()) {
-			String key = matcher.group(1);
-			if (key == null) key = matcher.group(2);
+			String key = matcher.group(2);
 			if (key == null) key = matcher.group(3);
-			String value = key == null ? null : replacements.get(key.toUpperCase(Locale.ROOT));
-			if (value == null && key != null) {
-				value = replacements.get(key);
+			if (key == null) key = matcher.group(4);
+			String value = key.equalsIgnoreCase("LVL") ? Integer.toString(level) : replacements.get(key.toUpperCase(Locale.ROOT));
+			String sign = matcher.group(1);
+			if (value == null && matcher.group(4) != null) {
+				// Parenthesized numerals can be literal text.
+				value = matcher.group();
+			} else if (value == null) {
+				unavailable = true;
+				value = "?";
+			} else if (sign != null && !value.startsWith("-")) {
+				value = sign + value;
 			}
-			matcher.appendReplacement(sb, Matcher.quoteReplacement(value == null ? matcher.group() : value));
+			matcher.appendReplacement(result, Matcher.quoteReplacement(value));
 		}
-		matcher.appendTail(sb);
-		return sb.toString();
-	}
-
-	private static String formatNum(double value) {
-		double rounded = Math.round(value * 10.0) / 10.0;
-		if (Math.abs(rounded - Math.rint(rounded)) < 1e-9) {
-			return String.valueOf((long) Math.rint(rounded));
-		}
-		String s = String.format(Locale.ROOT, "%.1f", rounded);
-		if (s.endsWith(".0")) {
-			return s.substring(0, s.length() - 2);
-		}
-		return s;
+		matcher.appendTail(result);
+		return new ResolvedLine(result.toString(), unavailable);
 	}
 
 	private static String tierColor(String tier) {
 		if (tier == null) return "§f";
 		return switch (tier.toUpperCase(Locale.ROOT)) {
+			case "DIVINE" -> "§b";
+			case "SPECIAL", "VERY_SPECIAL" -> "§c";
 			case "MYTHIC" -> "§d";
 			case "LEGENDARY" -> "§6";
 			case "EPIC" -> "§5";
@@ -354,38 +352,4 @@ public final class PetLoreResolver {
 		return sb.toString();
 	}
 
-	private static JsonObject petnums() {
-		JsonObject cached = petnumsCache;
-		if (cached != null) {
-			return cached;
-		}
-		synchronized (PetLoreResolver.class) {
-			if (petnumsCache != null) {
-				return petnumsCache;
-			}
-			petnumsCache = loadPetnums();
-			return petnumsCache;
-		}
-	}
-
-	private static JsonObject loadPetnums() {
-		Path[] candidates = {
-			Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo", "repo", "constants", "petnums.json"),
-			Path.of(System.getProperty("user.home"), ".betterpv", "neu-repo", "constants", "petnums.json")
-		};
-		for (Path path : candidates) {
-			try {
-				if (Files.isRegularFile(path)) {
-					try (var reader = Files.newBufferedReader(path)) {
-						JsonElement el = JsonParser.parseReader(reader);
-						if (el != null && el.isJsonObject()) {
-							return el.getAsJsonObject();
-						}
-					}
-				}
-			} catch (IOException | IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException ignored) {
-			}
-		}
-		return new JsonObject();
-	}
 }

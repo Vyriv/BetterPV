@@ -5,6 +5,7 @@ import dev.vy.betterpv.BetterPV;
 import dev.vy.betterpv.client.api.HypixelApiClient;
 import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.data.PetLoreResolver;
+import dev.vy.betterpv.client.data.PetRarity;
 import dev.vy.betterpv.client.data.PetSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.networth.NbtAttrs;
@@ -500,8 +501,8 @@ public final class SkyBlockItemFactory {
 		if (rarity.isBlank()) {
 			rarity = "LEGENDARY";
 		}
-		int tierIndex = petTierIndex(rarity);
-		String neuId = type + ";" + tierIndex;
+		int tierIndex = PetRarity.index(rarity);
+		String neuId = PetRarity.itemId(type, tierIndex);
 		int level = parsePetLevel(displayName);
 		String pretty = type.replace('_', ' ');
 		PetSnapshot.Entry pet = new PetSnapshot.Entry(
@@ -524,11 +525,8 @@ public final class SkyBlockItemFactory {
 			"",
 			0
 		);
-		String name = PetLoreResolver.displayNameFor(pet);
-		if (name == null || name.isBlank()) {
-			name = displayName == null || displayName.isBlank() ? pretty : displayName;
-		}
-		return new InventorySnapshot.Slot(neuId, 1, PetLoreResolver.loreFor(pet), name, null, null, null);
+		var tooltip = PetLoreResolver.tooltip(pet, NeuRepoCache.petData());
+		return new InventorySnapshot.Slot(tooltip.itemId(), 1, tooltip.lore(), tooltip.name(), null, null, null);
 	}
 
 	private static InventorySnapshot.Slot resolveAuctionPetIfNeeded(InventorySnapshot.Slot slot) {
@@ -540,21 +538,6 @@ public final class SkyBlockItemFactory {
 			return null;
 		}
 		return auctionPetSlot(key, slot.displayName(), "");
-	}
-
-	private static int petTierIndex(String tier) {
-		if (tier == null) {
-			return 3;
-		}
-		return switch (normalizeTier(tier)) {
-			case "COMMON" -> 0;
-			case "UNCOMMON" -> 1;
-			case "RARE" -> 2;
-			case "EPIC" -> 3;
-			case "LEGENDARY" -> 4;
-			case "MYTHIC" -> 5;
-			default -> 4;
-		};
 	}
 
 	private static int parsePetLevel(String displayName) {

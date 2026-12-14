@@ -121,7 +121,6 @@ public final class PlayerStatsCalculator {
 
 	private static volatile JsonObject miscCache;
 	private static volatile JsonObject bonusesCache;
-	private static volatile JsonObject petnumsCache;
 	private static volatile JsonObject attributeShardsCache;
 
 	private PlayerStatsCalculator() {
@@ -756,103 +755,17 @@ public final class PlayerStatsCalculator {
 	}
 
 	private static Map<String, Double> petStatNums(JsonObject pet) {
-		JsonObject petnums = petnums();
-		if (petnums == null || !pet.has("type") || !pet.get("type").isJsonPrimitive()) {
-			return Map.of();
-		}
-		String type = pet.get("type").getAsString();
-		if (!petnums.has(type) || !petnums.get(type).isJsonObject()) {
-			return Map.of();
-		}
-		JsonObject byTier = petnums.getAsJsonObject(type);
-		String tier = pet.has("tier") && pet.get("tier").isJsonPrimitive()
-			? pet.get("tier").getAsString().toUpperCase(Locale.ROOT)
-			: "COMMON";
-		if (!byTier.has(tier) || !byTier.get(tier).isJsonObject()) {
-			return Map.of();
-		}
-		JsonObject tierObj = byTier.getAsJsonObject(tier);
-		PetWorth.LevelInfo info = PetWorth.levelInfo(pet);
-		int level = Math.max(1, info.level());
-
-		List<Integer> keys = new ArrayList<>();
-		for (var entry : tierObj.entrySet()) {
-			Integer key = tryParseInt(entry.getKey());
-			if (key != null && entry.getValue().isJsonObject()) {
-				JsonObject node = entry.getValue().getAsJsonObject();
-				if (node.has("statNums") && node.get("statNums").isJsonObject()) {
-					keys.add(key);
-				}
-			}
-		}
-		if (keys.isEmpty()) {
-			return Map.of();
-		}
-		keys.sort(Integer::compareTo);
-		int lo = keys.get(0);
-		int hi = keys.get(keys.size() - 1);
-		for (int i = 0; i < keys.size(); i++) {
-			if (keys.get(i) <= level) {
-				lo = keys.get(i);
-			}
-			if (keys.get(i) >= level) {
-				hi = keys.get(i);
-				break;
-			}
-		}
-		Map<String, Double> lowStats = readPetStatNums(tierObj.getAsJsonObject(String.valueOf(lo)));
-		if (lo == hi || level <= lo) {
-			return lowStats;
-		}
-		if (level >= hi) {
-			Map<String, Double> highStats = readPetStatNums(tierObj.getAsJsonObject(String.valueOf(hi)));
-			if (level <= hi) {
-				return highStats;
-			}
-			// Extrapolate past the last key using the gain from first→last (GDRAG 101-200).
-			int first = keys.get(0);
-			int last = keys.get(keys.size() - 1);
-			if (last <= first) {
-				return highStats;
-			}
-			Map<String, Double> firstStats = readPetStatNums(tierObj.getAsJsonObject(String.valueOf(first)));
-			Map<String, Double> out = new HashMap<>(highStats);
-			double t = (level - last) / (double) (last - first);
-			for (var e : highStats.entrySet()) {
-				double gain = e.getValue() - firstStats.getOrDefault(e.getKey(), 0.0);
-				out.put(e.getKey(), e.getValue() + gain * t);
-			}
-			return out;
-		}
-		Map<String, Double> highStats = readPetStatNums(tierObj.getAsJsonObject(String.valueOf(hi)));
-		double t = (level - lo) / (double) (hi - lo);
-		Map<String, Double> out = new HashMap<>();
-		Set<String> ids = new HashSet<>();
-		ids.addAll(lowStats.keySet());
-		ids.addAll(highStats.keySet());
-		for (String id : ids) {
-			double a = lowStats.getOrDefault(id, 0.0);
-			double b = highStats.getOrDefault(id, 0.0);
-			out.put(id, a + (b - a) * t);
-		}
-		return out;
-	}
-
-	private static Map<String, Double> readPetStatNums(JsonObject node) {
-		if (node == null || !node.has("statNums") || !node.get("statNums").isJsonObject()) {
-			return Map.of();
-		}
-		Map<String, Double> out = new HashMap<>();
-		for (var entry : node.getAsJsonObject("statNums").entrySet()) {
-			if (!entry.getValue().isJsonPrimitive()) {
-				continue;
-			}
-			String key = normalizeStatKey(entry.getKey());
-			if (wanted(key)) {
-				out.put(key, entry.getValue().getAsDouble());
-			}
-		}
-		return out;
+		if (!(pet.get("type") instanceof com.google.gson.JsonPrimitive type)) return Map.of();
+		String tier = pet.get("tier") instanceof com.google.gson.JsonPrimitive rarity ? rarity.getAsString() : "COMMON";
+		var data = dev.vy.betterpv.client.neu.NeuRepoCache.petData();
+		String numbersTier = PetLoreResolver.numbersTier(type.getAsString(), tier, data);
+		Map<String, Double> result = new HashMap<>();
+		PetLoreResolver.namedNumbers(data.numbers(), type.getAsString(), numbersTier, PetWorth.levelInfo(pet).level())
+			.forEach((id, value) -> {
+				String key = normalizeStatKey(id);
+				if (wanted(key)) result.put(key, value.doubleValue());
+			});
+		return result;
 	}
 
 	private static boolean addItemLore(
@@ -1044,15 +957,6 @@ public final class PlayerStatsCalculator {
 		}
 		bonusesCache = loadConstant("bonuses.json");
 		return bonusesCache;
-	}
-
-	private static JsonObject petnums() {
-		JsonObject cached = petnumsCache;
-		if (cached != null) {
-			return cached;
-		}
-		petnumsCache = loadConstant("petnums.json");
-		return petnumsCache;
 	}
 
 	private static JsonObject attributeShards() {

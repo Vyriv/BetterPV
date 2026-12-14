@@ -1,4 +1,4 @@
-name: Nightly
+name: Action Builds
 
 on:
   push:
@@ -23,11 +23,11 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Nightly stamp (UTC)
+      - name: Build stamp (UTC)
         id: stamp
         run: echo "value=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
 
-      - name: Set nightly mod_version
+      - name: Set development mod_version
         run: |
           STAMP="${{ steps.stamp.outputs.value }}"
           sed -i "s/^mod_version=.*/mod_version=nightly-${STAMP}+26.2/" versions/26.2/gradle.properties
@@ -57,4 +57,18 @@ jobs:
           path: |
             ${{ steps.jars.outputs.j262 }}
             ${{ steps.jars.outputs.j263 }}
+          if-no-files-found: error
+
+      - name: Upload Minecraft 26.2 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterpv-26.2
+          path: ${{ steps.jars.outputs.j262 }}
+          if-no-files-found: error
+
+      - name: Upload Minecraft 26.3 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterpv-26.3
+          path: ${{ steps.jars.outputs.j263 }}
           if-no-files-found: error

@@ -53,6 +53,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 public final class ProfileViewerScreen extends Screen {
 	private static final int PAD = 8;
@@ -724,14 +725,19 @@ public final class ProfileViewerScreen extends Screen {
 	private void drawLoadingFace(GuiGraphicsExtractor g, int panelX, int panelY, int panelW, int panelH) {
 		if (this.loadError != null && !this.loadError.isBlank()) {
 			int cx = panelX + panelW / 2;
-			int cy = panelY + panelH / 2 - this.font.lineHeight;
-			PvDraw.textCentered(g, this.font, this.loadError, cx, cy, 0xFFFF5555);
+			int lineHeight = this.font.lineHeight;
+			List<FormattedCharSequence> lines = this.font.split(Component.literal(this.loadError), panelW - PAD * 2);
+			int y = panelY + panelH / 2 - (lines.size() + 1) * lineHeight / 2;
+			for (FormattedCharSequence line : lines) {
+				g.text(this.font, line, cx - this.font.width(line) / 2, y, 0xFFFF5555, true);
+				y += lineHeight;
+			}
 			PvDraw.textCentered(
 				g,
 				this.font,
 				"Press Esc to close",
 				cx,
-				cy + this.font.lineHeight + 6,
+				y + 6,
 				PvDraw.COLOR_MUTED
 			);
 			return;

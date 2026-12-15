@@ -19,9 +19,12 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -36,6 +39,7 @@ public final class VyaddonsUpdateChecker {
 	private static final String CLAIM_PROPERTY = "vyaddons.updateChecker.v2";
 	private static final String SELF = "betterpv";
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
+	private static final long NOTIFICATION_DELAY_NANOS = TimeUnit.SECONDS.toNanos(10);
 	private static final int METADATA_LIMIT_BYTES = 32 * 1024;
 	private static final int HEADER_COLOR = 0xAAAAAA;
 	private static final int UP_TO_DATE_COLOR = 0x55FF55;
@@ -47,6 +51,7 @@ public final class VyaddonsUpdateChecker {
 	);
 
 	private static CompletableFuture<List<Result>> pending;
+	private static HypixelJoin hypixelJoin;
 	private static boolean shown;
 
 	private VyaddonsUpdateChecker() {
@@ -77,12 +82,34 @@ public final class VyaddonsUpdateChecker {
 				versions == null ? null : versions.get(result.target().modId())
 			))
 			.toList());
+		if (ownsCheck) {
+			ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> {
+				var server = listener.getServerData();
+				if (server != null && isHypixelAddress(server.ip)) {
+					hypixelJoin = new HypixelJoin(listener, System.nanoTime());
+				}
+			});
+			ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> {
+				if (hypixelJoin != null && hypixelJoin.listener() == listener) hypixelJoin = null;
+			});
+		}
 		ClientTickEvents.END_CLIENT_TICK.register(VyaddonsUpdateChecker::tick);
+	}
+
+	private static boolean isHypixelAddress(String address) {
+		String host = ServerAddress.parseString(address).getHost().toLowerCase(Locale.ROOT);
+		if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+		return host.equals("hypixel.net") || host.endsWith(".hypixel.net");
 	}
 
 	private static void tick(Minecraft client) {
 		BetterPvAnnouncements.display(client);
 		if (shown || pending == null || !pending.isDone() || client.player == null || client.level == null || client.gui == null) {
+			return;
+		}
+		if (hypixelJoin == null || hypixelJoin.listener() != client.getConnection()
+			|| !hypixelJoin.listener().isAcceptingMessages()
+			|| System.nanoTime() - hypixelJoin.joinedAt() < NOTIFICATION_DELAY_NANOS) {
 			return;
 		}
 		shown = true;
@@ -258,5 +285,8 @@ public final class VyaddonsUpdateChecker {
 	}
 
 	private record Result(Target target, String installed, String latest) {
+	}
+
+	private record HypixelJoin(ClientPacketListener listener, long joinedAt) {
 	}
 }

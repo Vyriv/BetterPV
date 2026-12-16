@@ -37,7 +37,7 @@ public final class ArmorStacks {
 				stack.extraAttributes(),
 				stack.soulbound()
 			);
-			ItemStack rendered = SkyBlockItemFactory.toEquippedStack(slot);
+			ItemStack rendered = SkyBlockItemFactory.toEquippedStack(slot, i == 3);
 			if (rendered != null && !rendered.isEmpty()) {
 				armor[i] = rendered;
 			}

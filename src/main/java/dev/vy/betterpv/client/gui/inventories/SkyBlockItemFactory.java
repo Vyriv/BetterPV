@@ -26,6 +26,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -34,6 +35,7 @@ import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.equipment.EquipmentAssets;
 import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.level.block.AbstractSkullBlock;
 
 /**
  * Public item-stack / tooltip facade. Stack building and lore enrichment live in package helpers:
@@ -380,6 +382,10 @@ public final class SkyBlockItemFactory {
 	 * {@code ExtraAttributes.skin} / {@code dye_item} are preserved for cosmetics.
 	 */
 	public static ItemStack toEquippedStack(InventorySnapshot.Slot slot) {
+		return toEquippedStack(slot, true);
+	}
+
+	public static ItemStack toEquippedStack(InventorySnapshot.Slot slot, boolean headSlot) {
 		if (slot == null || slot.isEmpty()) {
 			return ItemStack.EMPTY;
 		}
@@ -389,10 +395,13 @@ public final class SkyBlockItemFactory {
 			return ItemStack.EMPTY;
 		}
 		stack.setCount(1);
-		if (stack.is(Items.PLAYER_HEAD)) {
-			applyEquippedSkullTexture(stack, slot, attrs);
+		if (stack.is(Items.PLAYER_HEAD) || (headSlot && canPromoteToSkull(stack))) {
+			stack = applyEquippedSkullTexture(stack, slot, attrs);
 		}
-		applyEquippedItemModel(stack, slot.id(), attrs);
+		// Worn player heads use PROFILE through the skull layer. These models are for inventory icons.
+		if (!stack.is(Items.PLAYER_HEAD)) {
+			applyEquippedItemModel(stack, slot.id(), attrs);
+		}
 		applyDye(stack, slot.dyeColor());
 		applySkyBlockIdentity(stack, slot.id(), attrs);
 		if (stack.is(Items.PLAYER_HEAD) && !SkullTextureApplier.isTexturedPlayerHead(stack)) {
@@ -710,7 +719,12 @@ public final class SkyBlockItemFactory {
 			|| path.endsWith("_boots");
 	}
 
-	private static void applyEquippedSkullTexture(
+	private static boolean canPromoteToSkull(ItemStack stack) {
+		return !isWearableArmor(stack.getItem()) && !stack.has(DataComponents.EQUIPPABLE)
+			&& !(stack.getItem() instanceof BlockItem item && item.getBlock() instanceof AbstractSkullBlock);
+	}
+
+	private static ItemStack applyEquippedSkullTexture(
 		ItemStack stack,
 		InventorySnapshot.Slot slot,
 		CompoundTag attrs
@@ -729,9 +743,17 @@ public final class SkyBlockItemFactory {
 				}
 			}
 		}
-		if (value != null && !value.isBlank()) {
-			SkullTextureApplier.applyValue(stack, value, signature);
+		if (value == null || value.isBlank()) {
+			return stack;
 		}
+		if (stack.is(Items.PLAYER_HEAD)) {
+			SkullTextureApplier.applyValue(stack, value, signature);
+			return stack;
+		}
+		ItemStack skull = stack.transmuteCopy(Items.PLAYER_HEAD);
+		skull.set(DataComponents.ITEM_MODEL, BuiltInRegistries.ITEM.getKey(Items.PLAYER_HEAD));
+		SkullTextureApplier.applyValue(skull, value, signature);
+		return SkullTextureApplier.isTexturedPlayerHead(skull) ? skull : stack;
 	}
 
 	private static void applyEquippedItemModel(ItemStack stack, String skyblockId, CompoundTag attrs) {

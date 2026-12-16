@@ -7,11 +7,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.item.TrackingItemStackRenderState;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.DyedItemColor;
 
 /**
  * Single draw path for SkyBlock icons.
@@ -225,13 +227,34 @@ public final class SkyBlockIconRenderer {
 			modelId = probes.resolved.get(key);
 			if (modelId == null) modelId = Identifier.tryParse(key);
 		}
-		if (modelId != null) {
-			drawn.set(DataComponents.ITEM_MODEL, modelId);
-		}
 		if (!ownedIcon || empty) {
 			SkyBlockItemFactory.applySkyBlockIdentity(drawn, skyblockId);
 		}
+		if (modelId != null) {
+			Identifier fallback = drawn.get(DataComponents.ITEM_MODEL);
+			boolean needsDye = SkyBlockItemFactory.usesDyedArmorModel(drawn) && !modelId.equals(fallback);
+			drawn.set(DataComponents.ITEM_MODEL, modelId);
+			if (needsDye && !respondsToDye(drawn)) drawn.set(DataComponents.ITEM_MODEL, fallback);
+		}
 		return drawn;
+	}
+
+	private static boolean respondsToDye(ItemStack stack) {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null || client.getItemModelResolver() == null) return false;
+		var resolver = client.getItemModelResolver();
+		var original = new TrackingItemStackRenderState();
+		var alternate = new TrackingItemStackRenderState();
+		ItemStack probe = stack.copy();
+		probe.set(DataComponents.DYED_COLOR, new DyedItemColor(stack.get(DataComponents.DYED_COLOR).rgb() ^ 0xFFFFFF));
+		// Vanilla includes resolved tints in the model identity. Changing only the dye also tests remapped models.
+		try {
+			resolver.appendItemLayers(original, stack, ItemDisplayContext.GUI, null, null, 0);
+			resolver.appendItemLayers(alternate, probe, ItemDisplayContext.GUI, null, null, 0);
+			return !original.getModelIdentity().equals(alternate.getModelIdentity());
+		} catch (RuntimeException ignored) {
+			return false;
+		}
 	}
 
 	private static void applyHypixelModel(ItemStack stack, Identifier modelId, String skyblockId) {

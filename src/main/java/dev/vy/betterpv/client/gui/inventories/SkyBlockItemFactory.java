@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,6 +32,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.equipment.EquipmentAssets;
+import net.minecraft.world.item.equipment.Equippable;
 
 /**
  * Public item-stack / tooltip facade. Stack building and lore enrichment live in package helpers:
@@ -311,6 +314,12 @@ public final class SkyBlockItemFactory {
 		return stack;
 	}
 
+	public static ItemStack iconStack(String skyblockId, Integer dyeColor) {
+		ItemStack stack = iconStack(skyblockId);
+		applyDye(stack, dyeColor);
+		return stack;
+	}
+
 	/**
 	 * Heart of the Mountain tab icon - SkyBlock mining skull (Deep Caverns / HotM menu style head).
 	 * Token of the Mountain is not in the items API; this is the closest NEU mining portal skull.
@@ -380,13 +389,11 @@ public final class SkyBlockItemFactory {
 			return ItemStack.EMPTY;
 		}
 		stack.setCount(1);
-		if (slot.dyeColor() != null && LegacyMaterialMap.isLeather(stack.getItem())) {
-			stack.set(DataComponents.DYED_COLOR, new DyedItemColor(slot.dyeColor() & 0xFFFFFF));
-		}
 		if (stack.is(Items.PLAYER_HEAD)) {
 			applyEquippedSkullTexture(stack, slot, attrs);
 		}
 		applyEquippedItemModel(stack, slot.id(), attrs);
+		applyDye(stack, slot.dyeColor());
 		applySkyBlockIdentity(stack, slot.id(), attrs);
 		if (stack.is(Items.PLAYER_HEAD) && !SkullTextureApplier.isTexturedPlayerHead(stack)) {
 			return ItemStack.EMPTY;
@@ -411,9 +418,7 @@ public final class SkyBlockItemFactory {
 			}
 			SkullTextureApplier.applyValue(stack, slot.skullValue(), slot.skullSignature());
 		}
-		if (slot.dyeColor() != null && LegacyMaterialMap.isLeather(stack.getItem())) {
-			stack.set(DataComponents.DYED_COLOR, new DyedItemColor(slot.dyeColor() & 0xFFFFFF));
-		}
+		applyDye(stack, slot.dyeColor());
 
 		String name = slot.displayName();
 		if (name == null || name.isBlank()) {
@@ -475,8 +480,42 @@ public final class SkyBlockItemFactory {
 		if (!loreLines.isEmpty()) {
 			stack.set(DataComponents.LORE, new ItemLore(loreLines));
 		}
-		applySkyBlockIdentity(stack, slot.id());
+		applySkyBlockIdentity(stack, slot.id(), slot.extraAttributes());
 		return stack;
+	}
+
+	private static void applyDye(ItemStack stack, Integer color) {
+		if (color == null) return;
+		if (!LegacyMaterialMap.isLeather(stack.getItem())) {
+			Equippable equipment = stack.get(DataComponents.EQUIPPABLE);
+			Identifier model = dyeableArmorModel(stack);
+			if (model == null || equipment == null) return;
+			// The icon model and worn equipment asset have independent tint layers.
+			stack.set(DataComponents.ITEM_MODEL, model);
+			stack.set(DataComponents.EQUIPPABLE, new Equippable(equipment.slot(), equipment.equipSound(),
+				Optional.of(EquipmentAssets.LEATHER), equipment.cameraOverlay(), equipment.allowedEntities(),
+				equipment.dispensable(), equipment.swappable(), equipment.damageOnHurt(), equipment.equipOnInteract(),
+				equipment.canBeSheared(), equipment.shearingSound()));
+		}
+		stack.set(DataComponents.DYED_COLOR, new DyedItemColor(color & 0xFFFFFF));
+	}
+
+	static boolean usesDyedArmorModel(ItemStack stack) {
+		if (!stack.has(DataComponents.DYED_COLOR)) return false;
+		Identifier model = dyeableArmorModel(stack);
+		return model != null && model.equals(stack.get(DataComponents.ITEM_MODEL));
+	}
+
+	private static Identifier dyeableArmorModel(ItemStack stack) {
+		Equippable equipment = stack.get(DataComponents.EQUIPPABLE);
+		if (equipment == null || LegacyMaterialMap.isLeather(stack.getItem()) || !isWearableArmor(stack.getItem())) return null;
+		return switch (equipment.slot()) {
+			case HEAD -> BuiltInRegistries.ITEM.getKey(Items.LEATHER_HELMET);
+			case CHEST -> BuiltInRegistries.ITEM.getKey(Items.LEATHER_CHESTPLATE);
+			case LEGS -> BuiltInRegistries.ITEM.getKey(Items.LEATHER_LEGGINGS);
+			case FEET -> BuiltInRegistries.ITEM.getKey(Items.LEATHER_BOOTS);
+			default -> null;
+		};
 	}
 
 	/**
@@ -585,7 +624,7 @@ public final class SkyBlockItemFactory {
 		String dyeItem = liveAttrs == null ? null : NbtAttrs.string(liveAttrs, "dye_item");
 		CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
 			tag.putString("id", id);
-			CompoundTag extra = new CompoundTag();
+			CompoundTag extra = liveAttrs == null ? tag.getCompoundOrEmpty("ExtraAttributes") : new CompoundTag();
 			extra.putString("id", id);
 			if (skin != null && !skin.isBlank()) {
 				extra.putString("skin", skin);

@@ -31,7 +31,6 @@ import java.util.Locale;
 import java.util.function.ToIntFunction;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -346,7 +345,7 @@ public final class KuudraPage {
 				PvDraw.fill(g, bx, by, SLOT, SLOT, ITEM_SLOT_BG);
 				g.outline(bx, by, SLOT, SLOT,
 					hovered ? PvDraw.COLOR_ACCENT : (piece.owned() ? ITEM_SLOT_BORDER : DISABLED));
-				ItemStack icon = armorIconStack(piece);
+				ItemStack icon = SkyBlockItemFactory.iconStack(piece.iconId(), piece.dyeColor());
 				int iconPad = Math.max(0, (SLOT - 16) / 2);
 				if (!icon.isEmpty()) {
 					g.item(icon, bx + iconPad, by + iconPad);
@@ -371,24 +370,6 @@ public final class KuudraPage {
 			i++;
 		}
 		return ly + SLOT + 4;
-	}
-
-	private static ItemStack armorIconStack(CrimsonKuudraCard.ArmorPiece piece) {
-		ItemStack icon = SkyBlockItemFactory.iconStack(piece.iconId());
-		if (icon.isEmpty()) {
-			return icon;
-		}
-		ItemStack copy = icon.copy();
-		if (piece.dyeColor() != null) {
-			var item = copy.getItem();
-			if (item == Items.LEATHER_HELMET || item == Items.LEATHER_CHESTPLATE
-				|| item == Items.LEATHER_LEGGINGS || item == Items.LEATHER_BOOTS
-				|| item == Items.LEATHER_HORSE_ARMOR) {
-				copy.set(DataComponents.DYED_COLOR,
-					new net.minecraft.world.item.component.DyedItemColor(piece.dyeColor() & 0xFFFFFF));
-			}
-		}
-		return copy;
 	}
 
 	/** Full item lore (when present) via legacy-formatted components, else a plain fallback tip. */

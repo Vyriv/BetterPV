@@ -20,10 +20,12 @@ import dev.vy.betterpv.client.data.InventorySnapshot;
 import dev.vy.betterpv.client.data.MiningSnapshot;
 import dev.vy.betterpv.client.data.MuseumCache;
 import dev.vy.betterpv.client.data.PetSnapshot;
+import dev.vy.betterpv.client.data.PlayerStatsCalculator;
 import dev.vy.betterpv.client.data.PlayerStatsSnapshot;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
 import dev.vy.betterpv.client.data.RiftSnapshot;
 import dev.vy.betterpv.client.price.HypixelCollectionsCache;
+import dev.vy.betterpv.client.price.HypixelItemsCache;
 import dev.vy.betterpv.client.gui.nav.PvTab;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NetworthBreakdown;
@@ -86,6 +88,7 @@ final class ProfileEnrichmentSession {
 	private final ArrayDeque<Job> pending = new ArrayDeque<>();
 	private final EnumSet<Job> done = EnumSet.noneOf(Job.class);
 	private final EnumSet<Job> started = EnumSet.noneOf(Job.class);
+	private final EnumSet<Job> waitedForItems = EnumSet.noneOf(Job.class);
 
 	private final String name;
 	private final UUID uuid;
@@ -341,6 +344,7 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void runInventory() {
+		boolean itemsReady = HypixelItemsCache.isReady();
 		InventoryDecoder.withSharedDecode(() -> {
 			ensureInventoryCategories();
 			InventorySnapshot inventories;
@@ -357,9 +361,8 @@ final class ProfileEnrichmentSession {
 				BetterPV.LOGGER.warn("Inventory decode failed for {}", this.name, exception);
 				inventories = InventorySnapshot.empty();
 			}
-			PlayerStatsSnapshot stats = FarmingFortuneEstimate.attach(
-				this.current.playerStats(), this.member, this.inventoryCategories
-			);
+			PlayerStatsSnapshot baseStats = itemsReady ? PlayerStatsCalculator.fromMember(this.member) : this.current.playerStats();
+			PlayerStatsSnapshot stats = FarmingFortuneEstimate.attach(baseStats, this.member, this.inventoryCategories);
 			CrimsonSnapshot crimson = this.current.crimson() == null
 				? CrimsonSnapshot.empty().withPlayerStats(stats)
 				: this.current.crimson().withPlayerStats(stats);
@@ -372,6 +375,16 @@ final class ProfileEnrichmentSession {
 				stats
 			));
 		});
+		if (!itemsReady) refreshWhenItemsArrive(Job.INVENTORY);
+	}
+
+	private void refreshWhenItemsArrive(Job job) {
+		if (net.minecraft.client.Minecraft.getInstance() == null) return;
+		if (waitedForItems.add(job)) {
+			deferUntil(job, HypixelItemsCache.whenReady(8_000L));
+		} else {
+			incomplete = true;
+		}
 	}
 
 	private void runDungeons() {
@@ -531,6 +544,7 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void runCrimson() {
+		boolean itemsReady = HypixelItemsCache.isReady();
 		CrimsonSnapshot crimson;
 		try {
 			crimson = CrimsonSnapshot.fromMember(this.member);
@@ -551,6 +565,7 @@ final class ProfileEnrichmentSession {
 			null, null, null, null, null,
 			null, null, null, null, null, null
 		));
+		if (!itemsReady) refreshWhenItemsArrive(Job.CRIMSON);
 	}
 
 	private void runRift() {

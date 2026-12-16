@@ -9,6 +9,7 @@ import dev.vy.betterpv.BetterPV;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NbtAttrs;
+import dev.vy.betterpv.client.price.HypixelItemsCache;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -58,11 +59,21 @@ public final class MagicalPowerCalculator {
 	}
 
 	public static int fromMember(JsonObject member) {
-		if (member == null) {
-			return 0;
-		}
-		List<InventoryDecoder.Stack> stacks = InventoryDecoder.accessoryCandidates(member);
-		return fromStacks(stacks, abiphoneContacts(member), riftPrismConsumed(member));
+		return fromMember(member, false);
+	}
+
+	static int fromMemberOrHistorical(JsonObject member) {
+		return fromMember(member, true);
+	}
+
+	private static int fromMember(JsonObject member, boolean historicalFallback) {
+		if (member == null) return 0;
+		var accessories = InventoryDecoder.accessoryCandidates(member);
+		int current = fromStacks(accessories.stacks(), abiphoneContacts(member), riftPrismConsumed(member), member);
+		if (!historicalFallback || current > 0 || accessories.bagAvailable()) return current;
+		JsonObject storage = obj(member.get("accessory_bag_storage"));
+		Double peak = storage == null ? null : Leveling.numDouble(storage.get("highest_magical_power"));
+		return peak == null || !Double.isFinite(peak) ? 0 : Math.max(0, peak.intValue());
 	}
 
 	public static int fromStacks(
@@ -70,6 +81,11 @@ public final class MagicalPowerCalculator {
 		int abiphoneContacts,
 		boolean riftPrismConsumed
 	) {
+		return fromStacks(stacks, abiphoneContacts, riftPrismConsumed, null);
+	}
+
+	private static int fromStacks(List<InventoryDecoder.Stack> stacks, int abiphoneContacts, boolean riftPrismConsumed,
+		JsonObject member) {
 		ensureFamilies();
 		if (stacks == null || stacks.isEmpty()) {
 			return riftPrismConsumed ? 11 : 0;
@@ -83,6 +99,7 @@ public final class MagicalPowerCalculator {
 				continue;
 			}
 			String id = stack.id().trim().toUpperCase(Locale.ROOT);
+			if (member != null && AccessoryRequirements.hasUnmetRequirement(itemDefinition(id), member)) continue;
 			String tier = effectiveTier(id, stack.extraAttributes(), stack.lore());
 			if (isAbicase(id)) {
 				hasAbicase = true;
@@ -123,6 +140,12 @@ public final class MagicalPowerCalculator {
 			total += abiphoneContacts / 2;
 		}
 		return Math.max(0, total);
+	}
+
+	private static JsonObject itemDefinition(String id) {
+		JsonObject definition = HypixelItemsCache.get(id);
+		String canonical = aliasToCanonical.get(id);
+		return definition == null && canonical != null ? HypixelItemsCache.get(canonical) : definition;
 	}
 
 	public static int abiphoneContacts(JsonObject member) {

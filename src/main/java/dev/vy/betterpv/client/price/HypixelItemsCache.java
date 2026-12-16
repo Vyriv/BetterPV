@@ -13,6 +13,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 public final class HypixelItemsCache {
 	private static final URI ITEMS_URI = BetterPvApiEndpoint.base().resolve("/hypixel/resources/skyblock/items");
@@ -28,6 +29,14 @@ public final class HypixelItemsCache {
 
 	public static void requestIfEmpty() {
 		CATALOG.request();
+	}
+
+	public static boolean isReady() {
+		return CATALOG.snapshot() != null;
+	}
+
+	public static CompletableFuture<Void> whenReady(long timeoutMillis) {
+		return CATALOG.whenReady(timeoutMillis);
 	}
 
 	public static JsonObject get(String itemId) {

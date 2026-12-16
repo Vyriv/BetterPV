@@ -79,24 +79,22 @@ public final class InventoryDecoder {
 		return categories;
 	}
 
-	/**
-	 * Accessory bag plus armor/inventory accessories that still grant Magical Power.
-	 * Bag slots are always included; other locations need an ACCESSORY lore line.
-	 */
-	public static List<Stack> accessoryCandidates(JsonObject member) {
-		List<Stack> out = new ArrayList<>();
-		if (member == null) {
-			return out;
-		}
-		Map<String, List<Stack>> home = parseHomeGear(member);
-		out.addAll(home.getOrDefault("accessories", List.of()));
-		for (Stack stack : home.getOrDefault("armor", List.of())) {
+	public record AccessoryCandidates(List<Stack> stacks, boolean bagAvailable) {}
+
+	/** Accessory bag plus worn accessories. A decoded empty bag is still available. */
+	public static AccessoryCandidates accessoryCandidates(JsonObject member) {
+		if (member == null) return new AccessoryCandidates(List.of(), false);
+		JsonObject inventory = InventoryDecodeSupport.obj(member.get("inventory"));
+		if (inventory == null) inventory = InventoryDecodeSupport.obj(member.get("inventories"));
+		JsonObject bags = inventory == null ? null : InventoryDecodeSupport.obj(inventory.get("bag_contents"));
+		List<Stack> bag = InventoryDecodeCache.decodeAvailableDataElement(bags == null ? null : bags.get("talisman_bag"));
+		List<Stack> out = new ArrayList<>(bag == null ? List.of() : bag);
+		for (Stack stack : InventoryDecodeCache.decodeField(inventory, "inv_armor")) {
 			if (looksLikeAccessory(stack)) {
 				out.add(stack);
 			}
 		}
-		// Inventory accessories don't count: Hypixel's Magical Power only reads the bag.
-		return out;
+		return new AccessoryCandidates(out, bag != null);
 	}
 
 	private static boolean looksLikeAccessory(Stack stack) {

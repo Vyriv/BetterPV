@@ -86,14 +86,20 @@ final class InventoryDecodeCache {
 	}
 
 	static List<InventoryDecoder.Stack> decodeDataElement(JsonElement element) {
+		List<InventoryDecoder.Stack> decoded = decodeAvailableDataElement(element);
+		return decoded == null ? List.of() : decoded;
+	}
+
+	/** Returns null when the payload is unavailable or could not be decoded. */
+	static List<InventoryDecoder.Stack> decodeAvailableDataElement(JsonElement element) {
 		String data = extractData(element);
 		if (data.isBlank()) {
-			return List.of();
+			return null;
 		}
 		try {
 			return decode(data);
 		} catch (Exception ignored) {
-			return List.of();
+			return null;
 		}
 	}
 

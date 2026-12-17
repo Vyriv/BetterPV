@@ -36,8 +36,6 @@ public final class GardenUi {
 	public static final int VISITOR_CELL_H = 40;
 	public static final int CHIP_CELL = 22;
 	public static final int CHIP_GAP = 4;
-	public static final int GH_CELL_W = 24;
-	public static final int GH_CELL_H = 42;
 	public static final int CELL_BORDER = 0xFF3A3A48;
 	public static final int CREDIT_C = 0xFF4A4A58;
 	public static final int BAR_CROP = 0xFF6BAA3D;

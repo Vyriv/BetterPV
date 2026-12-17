@@ -102,7 +102,9 @@ final class InventorySplitLayout {
 		}
 		int rightX = x + leftW + gap;
 
-		PvDraw.innerPanel(g, x, bodyY, leftW, bodyH);
+		if (!inventoryPage.usesCompactPowersPanel()) {
+			PvDraw.innerPanel(g, x, bodyY, leftW, bodyH);
+		}
 		inventoryPage.setSearchQuery(inventorySearchQuery);
 		inventoryPage.render(g, font, x, bodyY, leftW, bodyH, mouseX, mouseY, screenW, screenH);
 

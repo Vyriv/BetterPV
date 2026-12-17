@@ -73,7 +73,8 @@ public final class InventorySnapshot {
 		List<TuningTemplate> tunings,
 		int bagUpgrades,
 		List<String> unlockedPowers,
-		Boolean riftPrismConsumed
+		Boolean riftPrismConsumed,
+		int combatLevel
 	) {
 		public AccessoryInfo(
 			int magicalPower,
@@ -83,7 +84,7 @@ public final class InventorySnapshot {
 			int bagUpgrades,
 			List<String> unlockedPowers
 		) {
-			this(magicalPower, highestMagicalPower, selectedPower, tunings, bagUpgrades, unlockedPowers, null);
+			this(magicalPower, highestMagicalPower, selectedPower, tunings, bagUpgrades, unlockedPowers, null, 0);
 		}
 
 		public AccessoryInfo {
@@ -96,7 +97,7 @@ public final class InventorySnapshot {
 		}
 
 		public static AccessoryInfo empty() {
-			return new AccessoryInfo(0, 0, "", List.of(), 0, List.of(), null);
+			return new AccessoryInfo(0, 0, "", List.of(), 0, List.of());
 		}
 	}
 

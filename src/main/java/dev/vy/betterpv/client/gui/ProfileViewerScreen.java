@@ -12,6 +12,8 @@ import dev.vy.betterpv.client.data.MiscStatsSnapshot;
 import dev.vy.betterpv.client.data.ProfileSnapshot;
 import dev.vy.betterpv.client.gui.auctions.AuctionPage;
 import dev.vy.betterpv.client.gui.bestiary.BestiaryPage;
+import dev.vy.betterpv.client.gui.cats.CatInvasion;
+import dev.vy.betterpv.client.gui.cats.CatTrigger;
 import dev.vy.betterpv.client.gui.collections.CollectionsPage;
 import dev.vy.betterpv.client.gui.crimson.CrimsonPage;
 import dev.vy.betterpv.client.gui.dungeons.DungeonChestsPage;
@@ -99,6 +101,8 @@ public final class ProfileViewerScreen extends Screen {
 	private float openPivotX;
 	private float openPivotY;
 	private final ProfileScaleSlider scaleSlider = new ProfileScaleSlider();
+	private final CatTrigger catTrigger;
+	private CatInvasion catInvasion;
 	private final TipEasterEgg tipEasterEgg = new TipEasterEgg(report -> Minecraft.getInstance().delayCrash(report));
 	private static final String DISCORD_FOOTER = "Join the Discord!";
 	private int discordFooterX;
@@ -153,7 +157,12 @@ public final class ProfileViewerScreen extends Screen {
 	}
 
 	public ProfileViewerScreen(String playerName, PvTab initialTab, PvSubTab initialSub) {
+		this(playerName, initialTab, initialSub, false);
+	}
+
+	public ProfileViewerScreen(String playerName, PvTab initialTab, PvSubTab initialSub, boolean catInvasion) {
 		super(Component.translatable("betterpv.screen.title"));
+		this.catTrigger = new CatTrigger(catInvasion);
 		this.requestedName = playerName == null || playerName.isBlank() ? "?" : playerName.trim();
 		this.secretBan = SecretBanTrigger.matches(this.requestedName);
 		this.homePage = new HomePage(ProfileSnapshot.loading(this.requestedName));
@@ -321,6 +330,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void removed() {
+		cancelCatInvasion();
 		if (this.profileLoad != null) this.profileLoad.close();
 		this.bestiaryPage.clearSelection();
 		this.fetchStarted = false;
@@ -329,6 +339,13 @@ public final class ProfileViewerScreen extends Screen {
 		this.searchHistory.close();
 		ProfileFetcher.removeNetworthListener(this.networthListener);
 		super.removed();
+	}
+
+	private void cancelCatInvasion() {
+		this.catTrigger.cancel();
+		if (this.catInvasion == null) return;
+		this.catInvasion.cancel();
+		this.catInvasion = null;
 	}
 
 	ProfileFetcher.ViewLoad beginProfileLoad() {
@@ -446,6 +463,8 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		if (this.catTrigger.firstDisplay()) this.catInvasion = new CatInvasion(Minecraft.getInstance(), this.catTrigger);
+		long catFrameStart = this.catInvasion == null ? 0 : System.nanoTime();
 		int screenWidth = this.width;
 		int screenHeight = this.height;
 		Minecraft client = Minecraft.getInstance();
@@ -551,6 +570,11 @@ public final class ProfileViewerScreen extends Screen {
 			} finally {
 				graphics.pose().popMatrix();
 			}
+		}
+		if (this.catInvasion != null && !this.catInvasion.render(graphics, catFrameStart, screenWidth, screenHeight,
+			this.scaleViewport.toScreenX(panelX), this.scaleViewport.toScreenY(panelY),
+			this.scaleViewport.toScreenX(panelX + panelW), this.scaleViewport.toScreenY(panelY + panelH))) {
+			this.catInvasion = null;
 		}
 	}
 
@@ -1366,6 +1390,7 @@ public final class ProfileViewerScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event != null) {
+			if (event.key() == InputConstants.KEY_ESCAPE) cancelCatInvasion();
 			if (this.searchHistory.keyPressed(event.key()) || this.socialsMenu.keyPressed(event.key())) {
 				return true;
 			}

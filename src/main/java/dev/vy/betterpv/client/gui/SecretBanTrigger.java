@@ -8,7 +8,7 @@ public final class SecretBanTrigger {
 	}
 
 	public static boolean matches(String name) {
-		return name != null && name.equalsIgnoreCase("banme");
+		return "B4nM3".equalsIgnoreCase(name);
 	}
 
 	public static boolean readyToStart(long elapsedMs, boolean alreadyScheduled, boolean finaleActive) {

@@ -19,6 +19,7 @@ public final class SkyBlockStats {
 		Map.entry("critical_damage", new StatStyle("☠", "Crit Damage", 0xFF5555FF)),
 		Map.entry("critical_chance", new StatStyle("☣", "Crit Chance", 0xFF5555FF)),
 		Map.entry("attack_speed", new StatStyle("⚔", "Attack Speed", 0xFFFFFF55)),
+		Map.entry("combat_wisdom", new StatStyle("☯", "Combat Wisdom", 0xFF00AAAA)),
 		Map.entry("intelligence", new StatStyle("✎", "Intelligence", 0xFF55FFFF)),
 		Map.entry("ferocity", new StatStyle("⫽", "Ferocity", 0xFFFF5555)),
 		Map.entry("ability_damage", new StatStyle("๑", "Ability Damage", 0xFFFF5555)),

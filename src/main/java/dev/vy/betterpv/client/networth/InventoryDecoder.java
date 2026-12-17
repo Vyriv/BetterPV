@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.data.InventorySnapshot;
+import dev.vy.betterpv.client.data.Leveling;
 import dev.vy.betterpv.client.data.MagicalPowerCalculator;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import java.util.ArrayList;
@@ -544,7 +545,8 @@ public final class InventoryDecoder {
 			tunings,
 			bagUpgrades,
 			unlockedPowers,
-			MagicalPowerCalculator.riftPrismConsumedState(member)
+			MagicalPowerCalculator.riftPrismConsumedState(member),
+			Leveling.skillLevel(member, "combat")
 		);
 	}
 

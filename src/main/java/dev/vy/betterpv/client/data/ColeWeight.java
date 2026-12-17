@@ -36,21 +36,21 @@ public final class ColeWeight {
 	private static final List<Threshold> COLLECTIONS = List.of(
 		new Threshold("collection", "Mithril", 350_000, "MITHRIL_ORE"),
 		new Threshold("collection", "Gemstone", 1_450_000, "GEMSTONE_COLLECTION"),
-		new Threshold("collection", "Gold Ingot", 1_500_000, "GOLD_INGOT"),
+		new Threshold("collection", "Gold Ingot", 1_450_000, "GOLD_INGOT"),
 		new Threshold("collection", "Netherrack", 1_500_000, "NETHERRACK"),
-		new Threshold("collection", "Diamond", 460_000, "DIAMOND"),
+		new Threshold("collection", "Diamond", 500_000, "DIAMOND"),
 		new Threshold("collection", "Ice", 1_000_000, "ICE"),
 		new Threshold("collection", "Redstone", 1_000_000, "REDSTONE"),
 		new Threshold("collection", "Lapis", 1_000_000, "INK_SACK:4"),
 		new Threshold("collection", "Sulphur", 9_999_999_999d, "SULPHUR"),
-		new Threshold("collection", "Coal", 650_000, "COAL"),
+		new Threshold("collection", "Coal", 850_000, "COAL"),
 		new Threshold("collection", "Emerald", 600_000, "EMERALD"),
 		new Threshold("collection", "End Stone", 2_000_000, "ENDER_STONE"),
 		new Threshold("collection", "Glowstone Dust", 400_000, "GLOWSTONE_DUST"),
-		new Threshold("collection", "Gravel", 450_000, "GRAVEL"),
+		new Threshold("collection", "Gravel", 425_000, "GRAVEL"),
 		new Threshold("collection", "Iron Ingot", 500_000, "IRON_INGOT"),
 		new Threshold("collection", "Mycelium", 600_000, "MYCEL"),
-		new Threshold("collection", "Quartz", 550_000, "QUARTZ"),
+		new Threshold("collection", "Quartz", 600_000, "QUARTZ"),
 		new Threshold("collection", "Obsidian", 400_000, "OBSIDIAN"),
 		new Threshold("collection", "Red Sand", 600_000, "SAND:1"),
 		new Threshold("collection", "Sand", 800_000, "SAND"),
@@ -58,8 +58,10 @@ public final class ColeWeight {
 		new Threshold("collection", "Hard Stone", 2_000_000, "HARD_STONE"),
 		new Threshold("collection", "Living Metal Heart", 40, "METAL_HEART"),
 		new Threshold("collection", "Glacite", 80_000, "GLACITE"),
-		new Threshold("collection", "Tungsten", 53_000, "TUNGSTEN"),
-		new Threshold("collection", "Umber", 48_000, "UMBER")
+		new Threshold("collection", "Tungsten", 67_000, "TUNGSTEN"),
+		new Threshold("collection", "Umber", 65_000, "UMBER"),
+		new Threshold("collection", "Timite", 350, "TIMITE"),
+		new Threshold("collection", "Copper", 850_000, "COPPER_INGOT")
 	);
 
 	private ColeWeight() {
@@ -72,11 +74,11 @@ public final class ColeWeight {
 		List<Line> lines = new ArrayList<>();
 
 		double miningXp = Leveling.readSkillXp(member, "mining");
-		add(lines, "experience", "Mining Experience", miningXp, 2_500_000);
+		add(lines, "experience", "Mining Experience", miningXp, 2_400_000);
 
-		add(lines, "powder", "Mithril Powder", mining.mithril().total(), 400_000);
-		add(lines, "powder", "Gemstone Powder", mining.gemstone().total(), 400_000);
-		add(lines, "powder", "Glacite Powder", mining.glacite().total(), 400_000);
+		add(lines, "powder", "Mithril Powder", mining.mithril().total(), 700_000);
+		add(lines, "powder", "Gemstone Powder", mining.gemstone().total(), 700_000);
+		add(lines, "powder", "Glacite Powder", mining.glacite().total(), 700_000);
 
 		for (Threshold t : COLLECTIONS) {
 			long amount = collections == null ? 0L : collections.viewedAmount(t.collectionId());
@@ -87,7 +89,7 @@ public final class ColeWeight {
 		double worm = killCount(member, "worm", "worm_5");
 		add(lines, "miscellaneous", "Scatha Kills", scatha, 8);
 		add(lines, "miscellaneous", "Worm Kills", worm, 12);
-		add(lines, "miscellaneous", "Nucleus Runs", mining.nucleusRuns(), 2.5);
+		add(lines, "miscellaneous", "Nucleus Runs", mining.nucleusRuns(), 4);
 
 		double total = 0;
 		for (Line line : lines) {

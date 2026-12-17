@@ -7,6 +7,7 @@ import dev.vy.betterpv.client.data.MissingAccessoryTooltip;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
 import dev.vy.betterpv.client.gui.SkyBlockStats;
+import dev.vy.betterpv.client.gui.StatusTileGrid;
 import dev.vy.betterpv.client.gui.nav.InventoryPane;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.ItemWorth;
@@ -50,7 +51,8 @@ public final class InventoryPage {
 	private static final int SEARCH_HIGHLIGHT = 0xFF55FF55;
 	private static final int PANEL_HOVER = 0x0AFFFFFF;
 	private static final int FLIP_MS = 480;
-	private static final int POWERS_ROW = 12;
+	private static final int ACCESSORY_PAD_X = 8;
+	private static final int ACCESSORY_PAD_Y = 6;
 	private static final int MISSING_ROW = 18;
 	private static final int MISSING_FOLLOW_UP_INDENT = 10;
 
@@ -78,7 +80,7 @@ public final class InventoryPage {
 	private int gemHoverX;
 	private int gemHoverY;
 
-	/** Accessory bag panel flip: bag face ↔ unlocked powers, toggled by the Powers button. */
+	/** Accessory bag panel flip, toggled by the Powers button. */
 	private boolean accessoryPowersFace;
 	private boolean accessoryFlipTarget;
 	private long accessoryFlipStartMs;
@@ -86,8 +88,7 @@ public final class InventoryPage {
 	private int accessoryFlipY;
 	private int accessoryFlipW;
 	private int accessoryFlipH;
-	private int accessoryPowersScroll;
-	private int accessoryPowersMaxScroll;
+	private final AccessoryPowersPanel accessoryPowers = new AccessoryPowersPanel();
 	private int accessoryTuningsX;
 	private int accessoryTuningsY;
 	private int accessoryTuningsW;
@@ -151,8 +152,6 @@ public final class InventoryPage {
 		this.accessoryPowersFace = false;
 		this.accessoryFlipTarget = false;
 		this.accessoryFlipStartMs = 0L;
-		this.accessoryPowersScroll = 0;
-		this.accessoryPowersMaxScroll = 0;
 		this.accessoryFlipW = 0;
 		this.accessoryFlipH = 0;
 		this.accessoryTuningsW = 0;
@@ -210,6 +209,7 @@ public final class InventoryPage {
 		this.hoveredSlot = null;
 		this.hoveredStack = ItemStack.EMPTY;
 		this.gemHoverTip = null;
+		this.accessoryPowers.clearHover();
 		this.accessoryTuningsHover = false;
 		this.missingHoverTip = null;
 		this.loadoutCards.clearHover();
@@ -588,6 +588,10 @@ public final class InventoryPage {
 				return;
 			}
 		}
+		if (this.accessoryPowers.hoverTip() != null) {
+			PvTooltip.drawStyled(g, font, this.accessoryPowers.hoverTip(), mouseX, mouseY, screenW, screenH);
+			return;
+		}
 		if (this.sackValueHoverTip != null && !this.sackValueHoverTip.isEmpty()) {
 			PvTooltip.drawComponents(g, font, this.sackValueHoverTip, mouseX, mouseY, screenW, screenH);
 			return;
@@ -685,19 +689,6 @@ public final class InventoryPage {
 			this.missingScroll = Math.max(0, Math.min(this.missingMaxScroll,
 				this.missingScroll + (scrollY > 0 ? -MISSING_ROW : MISSING_ROW)));
 			return this.missingScroll != before;
-		}
-		if (this.pane == InventoryPane.ACCESSORY_BAG && showingAccessoryPowersFace()) {
-			if (this.accessoryPowersMaxScroll <= 0) {
-				return false;
-			}
-			if (mouseX < this.accessoryFlipX || mouseX >= this.accessoryFlipX + this.accessoryFlipW
-				|| mouseY < this.accessoryFlipY || mouseY >= this.accessoryFlipY + this.accessoryFlipH) {
-				return false;
-			}
-			int before = this.accessoryPowersScroll;
-			this.accessoryPowersScroll = Math.max(0, Math.min(this.accessoryPowersMaxScroll,
-				this.accessoryPowersScroll + (scrollY > 0 ? -POWERS_ROW : POWERS_ROW)));
-			return this.accessoryPowersScroll != before;
 		}
 		if (this.pane == InventoryPane.SACKS && this.openSackIndex != null) {
 			if (this.gemMaxScroll > 0 && isOpenGemstoneSack()) {
@@ -836,11 +827,6 @@ public final class InventoryPage {
 		int page = clampPage(this.pane, pageCount);
 		boolean multi = pageCount > 1 && !showingAccessoryPowersFace() && !this.accessoryMissingView;
 
-		this.accessoryFlipX = x;
-		this.accessoryFlipY = y;
-		this.accessoryFlipW = w;
-		this.accessoryFlipH = h;
-
 		float flipProgress = 0F;
 		boolean animating = this.accessoryFlipStartMs != 0L;
 		if (animating) {
@@ -850,9 +836,6 @@ public final class InventoryPage {
 				this.accessoryFlipStartMs = 0L;
 				animating = false;
 				flipProgress = 0F;
-				if (!this.accessoryPowersFace) {
-					this.accessoryPowersScroll = 0;
-				}
 			}
 		}
 		float eased = animating ? easeInOutCubic(flipProgress) : 0F;
@@ -860,6 +843,22 @@ public final class InventoryPage {
 		boolean showPowers = animating
 			? (Math.cos(angle) < 0.0 ? this.accessoryFlipTarget : this.accessoryPowersFace)
 			: this.accessoryPowersFace;
+		int contentX = x + ACCESSORY_PAD_X;
+		int contentY = y + ACCESSORY_PAD_Y;
+		int contentW = w - 2 * ACCESSORY_PAD_X;
+		String backLabel = "Accessory Bag";
+		StatusTileGrid powersGrid = null;
+		int powersHeader = 0;
+		if (showPowers) {
+			this.accessoryPowers.apply(this.snapshot.accessoryInfo());
+			powersHeader = this.accessoryPowers.headerHeight(font, contentW, panelButtonWidth(font, backLabel));
+			powersGrid = AccessoryPowersPanel.layout(contentW, h - 2 * ACCESSORY_PAD_Y - powersHeader);
+			h = 2 * ACCESSORY_PAD_Y + powersHeader + powersGrid.height();
+		}
+		this.accessoryFlipX = x;
+		this.accessoryFlipY = y;
+		this.accessoryFlipW = w;
+		this.accessoryFlipH = h;
 		float scaleX = 1F;
 		float scaleY = 1F;
 		if (animating) {
@@ -876,19 +875,17 @@ public final class InventoryPage {
 
 		PvDraw.innerPanel(g, x, y, w, h);
 
-		int contentX = x + 8;
-		int contentY = y + 6;
-		int contentW = w - 16;
-		int contentBottom = y + h - (multi ? PAGE_BTN + 10 : 6);
+		int contentBottom = y + h - (multi ? PAGE_BTN + 10 : ACCESSORY_PAD_Y);
 		int contentH = Math.max(SLOT, contentBottom - contentY);
 
 		if (showPowers) {
 			this.accessoryTuningsW = 0;
 			this.accessoryTuningsH = 0;
 			this.accessoryTuningsHover = false;
-			int backW = drawPanelButton(g, font, "Accessory Bag", contentX + contentW, contentY,
+			drawPanelButton(g, font, backLabel, contentX + contentW, contentY,
 				mouseX, mouseY, !animating, this::toggleAccessoryPowers);
-			drawAccessoryPowersFace(g, font, contentX, contentY, contentW, contentH, backW);
+			this.accessoryPowers.render(g, font, contentX, contentY, powersHeader,
+				powersGrid, mouseX, mouseY, !animating);
 		} else if (this.accessoryMissingView) {
 			int toggleW = drawAccessoryViewToggle(g, font, contentX + contentW, contentY, mouseX, mouseY, !animating);
 			String sortLabel = this.missingSortByNetPrice ? "By /MP" : "By Price";
@@ -931,54 +928,6 @@ public final class InventoryPage {
 		g.pose().popMatrix();
 	}
 
-	private void drawAccessoryPowersFace(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int buttonW) {
-		InventorySnapshot.AccessoryInfo info = this.snapshot.accessoryInfo();
-		List<String> powers = info == null ? List.of() : info.unlockedPowers();
-		String selected = info == null ? "" : info.selectedPower();
-
-		String title = "Unlocked powers";
-		PvDraw.text(g, font, trimToWidth(font, title, w - buttonW - 6), x, y, PvDraw.COLOR_MUTED);
-		String count = FormatUtil.commas(powers.size());
-		int countX = x + font.width(title) + 4;
-		if (countX + font.width(count) <= x + w - buttonW - 6) {
-			PvDraw.text(g, font, count, countX, y, PvDraw.COLOR_ACCENT);
-		}
-
-		int listTop = y + font.lineHeight + 4;
-		int listBottom = y + h;
-		int listH = Math.max(0, listBottom - listTop);
-		int colGap = 10;
-		int colW = Math.max(40, (w - colGap) / 2);
-		int rows = (powers.size() + 1) / 2;
-		int contentH = rows * POWERS_ROW;
-		this.accessoryPowersMaxScroll = Math.max(0, contentH - listH);
-		this.accessoryPowersScroll = Math.min(this.accessoryPowersScroll, this.accessoryPowersMaxScroll);
-
-		g.enableScissor(x, listTop, x + w, listTop + listH);
-		for (int i = 0; i < powers.size(); i++) {
-			int col = i % 2;
-			int row = i / 2;
-			int px = x + col * (colW + colGap);
-			int py = listTop + row * POWERS_ROW - this.accessoryPowersScroll;
-			if (py + font.lineHeight < listTop || py > listTop + listH) {
-				continue;
-			}
-			String power = powers.get(i);
-			boolean active = selected != null && !selected.isBlank()
-				&& selected.equalsIgnoreCase(power == null ? "" : power);
-			Component name = SkyBlockStats.powerName(power);
-			PvDraw.text(g, font, trimComponent(font, name, colW - (active ? font.width(" ●") + 2 : 0)), px, py);
-			if (active) {
-				PvDraw.textRight(g, font, "●", px + colW, py, 0xFF55FF55);
-			}
-		}
-		g.disableScissor();
-
-		if (powers.isEmpty()) {
-			PvDraw.textCentered(g, font, "None unlocked", x + w / 2, y + h / 2, PvDraw.COLOR_MUTED);
-		}
-	}
-
 	/** Top-right "Missing" / "Accessory Bag" toggle. Returns its width so titles can avoid it. */
 	private int drawAccessoryViewToggle(
 		GuiGraphicsExtractor g, Font font, int rightX, int y, int mouseX, int mouseY, boolean clickable
@@ -991,7 +940,7 @@ public final class InventoryPage {
 		GuiGraphicsExtractor g, Font font, String label, int rightX, int y, int mouseX, int mouseY,
 		boolean clickable, Runnable action
 	) {
-		int bw = font.width(label) + 10;
+		int bw = panelButtonWidth(font, label);
 		int bh = font.lineHeight + 4;
 		int bx = rightX - bw;
 		int by = y - 2;
@@ -1003,6 +952,10 @@ public final class InventoryPage {
 			this.pageHits.add(new RunnableHit(bx, by, bw, bh, action));
 		}
 		return bw;
+	}
+
+	private static int panelButtonWidth(Font font, String label) {
+		return font.width(label) + 10;
 	}
 
 	private void toggleAccessoryMissingView() {
@@ -1206,8 +1159,11 @@ public final class InventoryPage {
 	}
 
 	private boolean canFlipAccessoryPowers() {
-		InventorySnapshot.AccessoryInfo info = this.snapshot.accessoryInfo();
-		return info != null && !info.unlockedPowers().isEmpty();
+		return this.snapshot.accessoryInfo() != null;
+	}
+
+	public boolean usesCompactPowersPanel() {
+		return this.pane == InventoryPane.ACCESSORY_BAG && showingAccessoryPowersFace();
 	}
 
 	private boolean showingAccessoryPowersFace() {
@@ -1365,7 +1321,7 @@ public final class InventoryPage {
 	}
 
 	/**
-	 * One slot per gem family; hover tip lists Rough→Perfect counts (no scroll matrix).
+	 * One slot per gem family with a breakdown of storable grades.
 	 */
 	private void drawGemstoneMatrix(
 		GuiGraphicsExtractor g,
@@ -1381,7 +1337,6 @@ public final class InventoryPage {
 		this.gemMaxScroll = 0;
 		this.gemScroll = 0;
 		String[] tiers = {"ROUGH", "FLAWED", "FINE", "FLAWLESS", "PERFECT"};
-		String[] tierLabels = {"Rough", "Flawed", "Fine", "Flawless", "Perfect"};
 		java.util.LinkedHashMap<String, int[]> counts = new java.util.LinkedHashMap<>();
 		java.util.LinkedHashMap<String, InventorySnapshot.Slot> bestIcon = new java.util.LinkedHashMap<>();
 		if (slots != null) {
@@ -1436,25 +1391,33 @@ public final class InventoryPage {
 			}
 			drawSlot(g, font, sx, sy, icon, mouseX, mouseY);
 			if (mouseX >= sx && mouseX < sx + SLOT && mouseY >= sy && mouseY < sy + SLOT) {
-				List<Component> tip = new ArrayList<>();
-				tip.add(Component.literal(InventoryDecoder.prettyWords(entry.getKey()))
-					.withStyle(Style.EMPTY.withColor(gemColour(entry.getKey()))));
-				int[] c = entry.getValue();
-				for (int t = 0; t < tiers.length; t++) {
-					tip.add(Component.literal(tierLabels[t] + ": ")
-						.withStyle(Style.EMPTY.withColor(gemTierColour(t)))
-						.append(Component.literal(FormatUtil.commas(c[t]))
-							.withStyle(Style.EMPTY.withColor(0xFFE8E8F0))));
-				}
 				// Prefer showing this tip over the generic item tip.
 				this.hoveredSlot = null;
 				this.hoveredStack = ItemStack.EMPTY;
-				this.gemHoverTip = tip;
+				this.gemHoverTip = gemstoneSackTooltip(entry.getKey(), entry.getValue());
 				this.gemHoverX = mouseX;
 				this.gemHoverY = mouseY;
 			}
 			i++;
 		}
+	}
+
+	static List<Component> gemstoneSackTooltip(String gem, int[] counts) {
+		String[] labels = {"Rough", "Flawed", "Fine", "Flawless"};
+		List<Component> tip = new ArrayList<>();
+		tip.add(Component.literal(InventoryDecoder.prettyWords(gem))
+			.withStyle(Style.EMPTY.withColor(gemColour(gem))));
+		long total = 0;
+		for (int tier = 0; tier < labels.length; tier++) {
+			total += counts[tier];
+			tip.add(Component.literal(labels[tier] + ": ")
+				.withStyle(Style.EMPTY.withColor(gemTierColour(tier)))
+				.append(Component.literal(FormatUtil.commas(counts[tier]))
+					.withStyle(Style.EMPTY.withColor(0xFFE8E8F0))));
+		}
+		tip.add(Component.literal("Total: " + FormatUtil.commas(total))
+			.withStyle(Style.EMPTY.withColor(0xFFFFAA00)));
+		return tip;
 	}
 
 	private static int bestTierIndex(String id, String[] tiers) {
@@ -1470,7 +1433,7 @@ public final class InventoryPage {
 		return -1;
 	}
 
-	/** SkyBlock gem name colours (Rough→Perfect tip header). */
+	/** SkyBlock gem name colours for the tooltip header. */
 	private static int gemColour(String gem) {
 		if (gem == null) {
 			return 0xFFE8E8F0;
@@ -1492,14 +1455,13 @@ public final class InventoryPage {
 		};
 	}
 
-	/** Rough / Flawed / Fine / Flawless / Perfect label colours. */
+	/** Rough / Flawed / Fine / Flawless label colours. */
 	private static int gemTierColour(int tierIdx) {
 		return switch (tierIdx) {
 			case 0 -> 0xFFAAAAAA; // Rough
 			case 1 -> 0xFF55FF55; // Flawed
 			case 2 -> 0xFF5555FF; // Fine
 			case 3 -> 0xFFAA00AA; // Flawless
-			case 4 -> 0xFFFFAA00; // Perfect
 			default -> 0xFFE8E8F0;
 		};
 	}

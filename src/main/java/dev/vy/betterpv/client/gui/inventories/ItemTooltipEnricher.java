@@ -12,10 +12,14 @@ import dev.vy.betterpv.client.networth.NbtAttrs;
 import dev.vy.betterpv.client.util.LegacyChatFormatting;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.LongTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -24,6 +28,8 @@ import net.minecraft.world.item.component.ItemLore;
 
 /** Tooltip assembly, recombobulator markers, and legacy § lore parsing. */
 final class ItemTooltipEnricher {
+	private static final Pattern CULTIVATING_LEVEL = Pattern.compile("Cultivating (?:I{1,3}|IV|VI{0,3}|IX|X)");
+
 	private ItemTooltipEnricher() {
 	}
 
@@ -55,6 +61,7 @@ final class ItemTooltipEnricher {
 		if (lore != null) {
 			lines.addAll(lore.lines());
 		}
+		appendCultivatingCount(lines, slot == null ? null : slot.extraAttributes());
 		// Re-apply each frame so §k markers and max-enchant rainbow stay live.
 		applyRecombobulatorMarkers(lines, slot);
 		recolorizeEnchantLines(lines);
@@ -64,6 +71,23 @@ final class ItemTooltipEnricher {
 		appendArmorColor(lines, slot);
 		appendCreatedDate(lines, slot);
 		return lines;
+	}
+
+	static void appendCultivatingCount(List<Component> lore, CompoundTag attributes) {
+		if (attributes == null) return;
+		var raw = attributes.get("farmed_cultivating");
+		if (!(raw instanceof IntTag) && !(raw instanceof LongTag)) return;
+		long count = NbtAttrs.longValue(attributes, "farmed_cultivating", -1);
+		if (count < 0) return;
+
+		for (int i = 1; i < lore.size(); i++) {
+			String line = lore.get(i).getString().strip();
+			if (CULTIVATING_LEVEL.matcher(line).matches()) {
+				// Hypixel's lower tiers include a blue enchant name and the exact count in dark gray.
+				lore.set(i, legacyText("§9" + line + " §8" + String.format(Locale.US, "%,d", count)));
+				return;
+			}
+		}
 	}
 
 	/** Leather colour hex plus its classification, directly under the item name. */

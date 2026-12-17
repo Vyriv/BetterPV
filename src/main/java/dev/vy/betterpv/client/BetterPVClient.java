@@ -10,6 +10,7 @@ import dev.vy.betterpv.client.api.BetterPvSessionAuth;
 import dev.vy.betterpv.client.cosmetics.BetterPvCosmetics;
 import dev.vy.betterpv.client.gui.LoadingEggFinale;
 import dev.vy.betterpv.client.gui.bestiary.BestiaryMobRenders;
+import dev.vy.betterpv.client.gui.cats.CatTrigger;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockIconRenderer;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemIconCache;
 import dev.vy.betterpv.client.gui.nav.PvTab;
@@ -59,6 +60,7 @@ public final class BetterPVClient implements ClientModInitializer {
 			dev.vy.betterpv.client.api.ProfileFetcher.disconnectView();
 		});
 		BetterPVConfig.load();
+		CatTrigger.initialize();
 		ItemPricer.start();
 		NeuRepoCache.start();
 		SkyBlockPackCache.start();

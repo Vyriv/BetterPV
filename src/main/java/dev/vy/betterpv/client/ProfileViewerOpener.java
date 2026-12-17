@@ -2,6 +2,7 @@ package dev.vy.betterpv.client;
 
 import dev.vy.betterpv.client.gui.LoadingEggFinale;
 import dev.vy.betterpv.client.gui.ProfileViewerScreen;
+import dev.vy.betterpv.client.gui.cats.CatTrigger;
 import dev.vy.betterpv.client.gui.nav.PvSubTab;
 import dev.vy.betterpv.client.gui.nav.PvTab;
 import java.util.Locale;
@@ -13,6 +14,7 @@ public final class ProfileViewerOpener {
 	private static volatile String pendingName;
 	private static volatile PvTab pendingTab;
 	private static volatile PvSubTab pendingSub;
+	private static volatile boolean pendingCatInvasion;
 	private static volatile int openDelayTicks;
 
 	private ProfileViewerOpener() {
@@ -104,6 +106,10 @@ public final class ProfileViewerOpener {
 			openSelfOr(name);
 			return;
 		}
+		if (parts.length == 2 && CatTrigger.isDebug(parts[1])) {
+			open(name, PvTab.HOME, null, true);
+			return;
+		}
 		PvTab.Route route = routeFor(parts[1]);
 		openSelfOr(name, route.tab(), route.sub());
 	}
@@ -142,6 +148,10 @@ public final class ProfileViewerOpener {
 	}
 
 	public static void open(String name, PvTab tab, PvSubTab sub) {
+		open(name, tab, sub, false);
+	}
+
+	private static void open(String name, PvTab tab, PvSubTab sub, boolean catInvasion) {
 		Minecraft client = Minecraft.getInstance();
 		if (client == null || LoadingEggFinale.isActive()) {
 			return;
@@ -152,6 +162,7 @@ public final class ProfileViewerOpener {
 		}
 		pendingTab = tab;
 		pendingSub = sub;
+		pendingCatInvasion = catInvasion;
 		// Defer past chat close so ChatScreen does not immediately replace us.
 		openDelayTicks = 2;
 	}
@@ -167,12 +178,14 @@ public final class ProfileViewerOpener {
 		String name = pendingName;
 		PvTab tab = pendingTab == null ? PvTab.HOME : pendingTab;
 		PvSubTab sub = pendingSub;
+		boolean catInvasion = pendingCatInvasion;
 		pendingName = null;
 		pendingTab = null;
 		pendingSub = null;
+		pendingCatInvasion = false;
 		if (name == null || name.isBlank()) {
 			return;
 		}
-		client.gui.setScreen(new ProfileViewerScreen(name, tab, sub));
+		client.gui.setScreen(new ProfileViewerScreen(name, tab, sub, catInvasion));
 	}
 }

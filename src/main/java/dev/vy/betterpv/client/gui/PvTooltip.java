@@ -232,7 +232,7 @@ public final class PvTooltip {
 	}
 
 	/** Expand a lore/name Component into coloured spans (never flatten with getString). */
-	private static Line lineFromComponent(Component line) {
+	static Line lineFromComponent(Component line) {
 		if (line == null) {
 			return Line.blank();
 		}
@@ -257,7 +257,9 @@ public final class PvTooltip {
 			boolean bold = style != null && Boolean.TRUE.equals(style.isBold());
 			boolean italic = style != null && Boolean.TRUE.equals(style.isItalic());
 			boolean obfuscated = style != null && Boolean.TRUE.equals(style.isObfuscated());
-			spans.add(new Span(text, color, bold, italic, obfuscated));
+			boolean underline = style != null && style.isUnderlined();
+			boolean strikethrough = style != null && style.isStrikethrough();
+			spans.add(new Span(text, color, bold, italic, obfuscated, underline, strikethrough));
 			return Optional.empty();
 		}, Style.EMPTY);
 		return spans;

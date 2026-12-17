@@ -4,6 +4,7 @@ import dev.vy.betterpv.client.data.GardenData;
 import dev.vy.betterpv.client.data.GardenSnapshot;
 import dev.vy.betterpv.client.gui.PvDraw;
 import dev.vy.betterpv.client.gui.PvTooltip;
+import dev.vy.betterpv.client.gui.StatusTileGrid;
 import dev.vy.betterpv.client.gui.garden.GardenUi;
 import java.util.List;
 import net.minecraft.client.gui.Font;
@@ -80,17 +81,14 @@ public final class GreenhousePage {
 		PvDraw.text(g, font, "Mutations", rx, ry, PvDraw.COLOR_MUTED);
 		ry += font.lineHeight + 8;
 
-		int cols = Math.max(8, Math.min(13, (rw + SLOT_GAP) / (GH_CELL_W + SLOT_GAP)));
-		int cellW = Math.max(GH_CELL_W, (rw - (cols - 1) * SLOT_GAP) / cols);
-		int cellH = GH_CELL_H;
-		int gridW = cols * cellW + (cols - 1) * SLOT_GAP;
-		int gridX = rx + Math.max(0, (rw - gridW) / 2);
-		int gridRows = rows.isEmpty() ? 0 : (rows.size() + cols - 1) / cols;
+		StatusTileGrid grid = StatusTileGrid.fit(rw, rows.size(), 8);
+		int cellW = grid.tileWidth();
+		int cellH = StatusTileGrid.TILE_HEIGHT;
 		int gridTop = ry;
 		int gridH = y + h - PAD - gridTop;
 		this.scrollTop = gridTop;
 		this.scrollH = gridH;
-		this.maxScroll = Math.max(0, gridRows * (cellH + SLOT_GAP) - gridH);
+		this.maxScroll = Math.max(0, grid.height() - gridH);
 		this.scroll = Math.min(this.scroll, this.maxScroll);
 
 		if (this.lime == null) {
@@ -107,18 +105,15 @@ public final class GreenhousePage {
 		g.enableScissor(rx, gridTop, rx + rw, gridTop + gridH);
 		int baseY = gridTop - this.scroll;
 		for (int i = 0; i < rows.size(); i++) {
-			int col = i % cols;
-			int row = i / cols;
-			int bx = gridX + col * (cellW + SLOT_GAP);
-			int by = baseY + row * (cellH + SLOT_GAP);
+			int bx = grid.tileX(rx, i);
+			int by = grid.tileY(baseY, i);
 			if (by + cellH < gridTop || by > gridTop + gridH) {
 				continue;
 			}
 			GardenSnapshot.GreenhouseRow gh = rows.get(i);
-			GardenUi.drawCellBorder(g, bx, by, cellW, cellH);
-			int iconX = bx + (cellW - ICON) / 2;
-			GardenUi.drawIcon(g, gh.iconId(), iconX, by + 2, ICON, GardenData.greenhousePackModel(gh.id()));
-			g.item(gh.analyzed() ? lime : gh.discovered() ? yellow : grey, iconX, by + 2 + ICON + 2);
+			grid.drawStatus(g, bx, by, gh.analyzed() ? lime : gh.discovered() ? yellow : grey);
+			GardenUi.drawIcon(g, gh.iconId(), grid.iconX(bx), grid.iconY(by), grid.iconSize(),
+				GardenData.greenhousePackModel(gh.id()));
 			String status = gh.analyzed() ? "Analyzed" : gh.discovered() ? "Discovered, not analyzed" : "Undiscovered";
 			int statusColor = gh.analyzed() ? COMPLETED_C : gh.discovered() ? GOLD : PvDraw.COLOR_MUTED;
 			ui.zones.add(new GardenUi.HoverZone(bx, by, cellW, cellH, List.of(

@@ -10,6 +10,7 @@ import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.networth.InventoryDecoder;
 import dev.vy.betterpv.client.networth.NbtAttrs;
 import dev.vy.betterpv.client.price.HypixelItemsCache;
+import dev.vy.betterpv.client.neu.NeuRepoCache;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,10 @@ public final class MagicalPowerCalculator {
 	);
 
 	private static volatile boolean loaded;
+	private static int familyItemCount = -1, familyRepoCount = -1;
+	private static NeuRepoCache.PetData familyRepoSnapshot;
+	private static long familyRevision;
+	public static long accessoryFamilyRevision() { ensureFamilies(); return familyRevision; }
 	private static Map<String, FamilyPos> familyById = Map.of();
 	private static Map<String, String> aliasToCanonical = Map.of();
 
@@ -319,14 +324,24 @@ public final class MagicalPowerCalculator {
 	}
 
 	private static void ensureFamilies() {
-		if (loaded) {
+		int itemCount = HypixelItemsCache.allItems().size(), repoCount = NeuRepoCache.size();
+		var repoSnapshot = NeuRepoCache.petData();
+		if (loaded && itemCount == familyItemCount && repoCount == familyRepoCount && repoSnapshot == familyRepoSnapshot) {
 			return;
 		}
 		synchronized (MagicalPowerCalculator.class) {
-			if (loaded) {
+			if (loaded && itemCount == familyItemCount && repoCount == familyRepoCount && repoSnapshot == familyRepoSnapshot) {
 				return;
 			}
 			loadFamilies();
+			var seed = new HashMap<String, AccessoryFamilyResolver.Position>();
+			familyById.forEach((id, position) -> seed.put(id, new AccessoryFamilyResolver.Position(position.root(), position.rank())));
+			var resolved = AccessoryFamilyResolver.resolve(seed, aliasToCanonical, HypixelItemsCache.allItems(), NeuRepoCache.items(), NeuRepoCache.talismanUpgrades());
+			var positions = new HashMap<String, FamilyPos>();
+			resolved.forEach((id, position) -> positions.put(id, new FamilyPos(position.root(), position.rank())));
+			familyById = Map.copyOf(positions);
+			familyItemCount = itemCount; familyRepoCount = repoCount; familyRepoSnapshot = repoSnapshot;
+			familyRevision++;
 			loaded = true;
 		}
 	}

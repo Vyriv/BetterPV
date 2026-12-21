@@ -109,7 +109,7 @@ final class ProfileEnrichmentSession {
 	private ProfileFetcher.LoadedProfile current;
 	private Map<String, List<InventoryDecoder.Stack>> inventoryCategories;
 	private volatile boolean cancelled;
-	private Runnable cancelPriceWait;
+	private Runnable cancelPriceWatch;
 	private int waiting;
 	private boolean incomplete;
 	private boolean waitedForCollections;
@@ -156,9 +156,9 @@ final class ProfileEnrichmentSession {
 	void cancel() {
 		synchronized (this.lock) {
 			this.cancelled = true;
-			if (this.cancelPriceWait != null) {
-				this.cancelPriceWait.run();
-				this.cancelPriceWait = null;
+			if (this.cancelPriceWatch != null) {
+				this.cancelPriceWatch.run();
+				this.cancelPriceWatch = null;
 			}
 		}
 	}
@@ -676,14 +676,16 @@ final class ProfileEnrichmentSession {
 	}
 
 	private void runNetworth() {
-		if (!ItemPricer.isReady()) {
-			synchronized (this.lock) {
-				if (this.cancelled || this.cancelPriceWait != null) return;
-				waiting++;
-				this.cancelPriceWait = ItemPricer.onReady(() -> enqueueLate(Job.NETWORTH, true));
+		synchronized (this.lock) {
+			if (this.cancelled) return;
+			if (this.cancelPriceWatch == null) {
+				this.cancelPriceWatch = ItemPricer.watchPrices(() -> enqueueLate(Job.NETWORTH));
+				if (!HypixelItemsCache.isReady()) HypixelItemsCache.whenReady(30_000).thenRun(() -> {
+					if (HypixelItemsCache.isReady()) enqueueLate(Job.NETWORTH);
+				});
 			}
-			return;
 		}
+		if (!ItemPricer.isReady()) return;
 		long startedNanos = System.nanoTime();
 		ensureInventoryCategories();
 		long decodedNanos = System.nanoTime();

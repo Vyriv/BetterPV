@@ -10,6 +10,28 @@ import java.util.Set;
 public final class PetListRules {
 	public static final List<String> WISP_LADDER = List.of("DROPLET_WISP", "FROST_WISP", "GLACIAL_WISP", "SUBZERO_WISP");
 	private static final Set<String> HIDDEN = Set.of("BINGO");
+	private static volatile dev.vy.betterpv.client.neu.NeuRepoCache.PetData lastCatalog;
+	private static volatile Set<String> safariOnly = Set.of();
+
+	/** Catalogue scope markers, not saleability: unsellable permanent pets remain collectible. */
+	public static synchronized Set<String> safariExclusiveTypes(dev.vy.betterpv.client.neu.NeuRepoCache.PetData data) {
+		if (data == lastCatalog) return safariOnly;
+		var excluded = new java.util.HashSet<String>();
+		for (var entry : data.items().entrySet()) {
+			String id = entry.getKey(); int separator = id.lastIndexOf(';');
+			if (separator < 1 || !entry.getValue().has("lore")) continue;
+			StringBuilder lore = new StringBuilder();
+			for (var line : entry.getValue().getAsJsonArray("lore")) lore.append(line.getAsString().replaceAll("\u00a7.", "")).append(' ');
+			String text = lore.toString().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+			if (text.contains("safari essence shop") || text.contains("safari-exclusive") || text.contains("only active in the safari"))
+				excluded.add(id.substring(0, separator).toUpperCase(Locale.ROOT));
+		}
+		safariOnly = Set.copyOf(excluded); lastCatalog = data; return safariOnly;
+	}
+
+	private static boolean excluded(String type) {
+		return HIDDEN.contains(key(type)) || safariExclusiveTypes(dev.vy.betterpv.client.neu.NeuRepoCache.petData()).contains(key(type));
+	}
 
 	private PetListRules() {
 	}
@@ -19,7 +41,7 @@ public final class PetListRules {
 		PetSnapshot.Entry bestWisp = null;
 		for (PetSnapshot.Entry pet : pets) {
 			String type = key(pet.type());
-			if (HIDDEN.contains(type)) {
+			if (excluded(type)) {
 				continue;
 			}
 			if (wispRank(type) >= 0) {
@@ -39,7 +61,7 @@ public final class PetListRules {
 	/** Whether a pet type the player doesn't own should appear as a "missing" slot. */
 	public static boolean showAsMissing(String type, Set<String> ownedTypes) {
 		String key = key(type);
-		if (HIDDEN.contains(key)) {
+		if (excluded(key)) {
 			return false;
 		}
 		int rank = wispRank(key);
@@ -62,13 +84,13 @@ public final class PetListRules {
 		Set<String> maxed = new java.util.HashSet<>();
 		for (String type : catalog) {
 			String species = species(type);
-			if (!species.isBlank() && !HIDDEN.contains(species)) {
+			if (!species.isBlank() && !excluded(species)) {
 				all.add(species);
 			}
 		}
 		for (PetSnapshot.Entry pet : pets) {
 			String species = species(pet.type());
-			if (species.isBlank() || HIDDEN.contains(species)) {
+			if (species.isBlank() || excluded(species)) {
 				continue;
 			}
 			all.add(species);

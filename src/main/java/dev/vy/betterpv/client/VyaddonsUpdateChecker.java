@@ -4,6 +4,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.vy.betterpv.client.api.BetterPvApiEndpoint;
+import dev.vy.betterpv.client.api.BetterPvSessionAuth;
+import dev.vy.betterpv.client.api.ProtectedGet;
+import dev.vy.announcements.SharedAnnouncements;
 import dev.vy.betterpv.client.api.HypixelApiClient;
 import dev.vy.betterpv.http.VyrivHttp;
 import java.net.URI;
@@ -36,11 +39,10 @@ import net.minecraft.network.chat.Style;
  * BetterPV also consumes the announcement metadata when it owns that check.
  */
 public final class VyaddonsUpdateChecker {
-	private static final String CLAIM_PROPERTY = "vyaddons.updateChecker.v2";
 	private static final String SELF = "betterpv";
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
 	private static final long NOTIFICATION_DELAY_NANOS = TimeUnit.SECONDS.toNanos(10);
-	private static final int METADATA_LIMIT_BYTES = 32 * 1024;
+	private static final int METADATA_LIMIT_BYTES = 96 * 1024;
 	private static final int HEADER_COLOR = 0xAAAAAA;
 	private static final int UP_TO_DATE_COLOR = 0x55FF55;
 	private static final int DISCORD_COLOR = 0x5865F2;
@@ -58,9 +60,8 @@ public final class VyaddonsUpdateChecker {
 	}
 
 	public static void initialize() {
-		boolean ownsCheck = System.getProperties().putIfAbsent(CLAIM_PROPERTY, SELF) == null;
+		boolean ownsCheck = dev.vy.updater.UpdateManifest.claimReserved(System.getProperties(), SELF);
 		List<Result> installed = new ArrayList<>();
-		String installedBetterPv = null;
 		for (Target target : TARGETS) {
 			Optional<ModContainer> mod = FabricLoader.getInstance().getModContainer(target.modId());
 			if (mod.isEmpty()) {
@@ -68,13 +69,13 @@ public final class VyaddonsUpdateChecker {
 			}
 			String installedVersion = mod.get().getMetadata().getVersion().getFriendlyString();
 			installed.add(new Result(target, installedVersion, null));
-			if (SELF.equals(target.modId())) installedBetterPv = installedVersion;
 		}
 		if (installed.isEmpty()) {
 			return;
 		}
-		CompletableFuture<JsonObject> metadata = ownsCheck ? fetchMetadata("/v1/updates") : null;
-		if (installedBetterPv != null) BetterPvAnnouncements.initialize(metadata, installedBetterPv);
+		CompletableFuture<JsonObject> metadata = ownsCheck ? fetchMetadata(dev.vy.updater.UpdateManifest.startupPath()) : null;
+		if (ownsCheck) dev.vy.updater.SharedUpdaterV2.initialize(metadata);
+		SharedAnnouncements.initialize(SELF, metadata, VyaddonsUpdateChecker::publicAnnouncements, VyaddonsUpdateChecker::privateAnnouncements);
 		if (metadata != null) pending = metadata.thenApply(VyaddonsUpdateChecker::parseVersions).thenApply(versions -> installed.stream()
 			.map(result -> new Result(
 				result.target(),
@@ -103,7 +104,6 @@ public final class VyaddonsUpdateChecker {
 	}
 
 	private static void tick(Minecraft client) {
-		BetterPvAnnouncements.display(client);
 		if (shown || pending == null || !pending.isDone() || client.player == null || client.level == null || client.gui == null) {
 			return;
 		}
@@ -113,14 +113,26 @@ public final class VyaddonsUpdateChecker {
 			return;
 		}
 		shown = true;
+		if (dev.vy.updater.SharedUpdaterV2.hasSignedUpdates()) return;
 		for (Component line : buildLines(pending.join())) {
 			client.player.sendSystemMessage(line);
 		}
 	}
 
+	private static HttpResponse<String> publicAnnouncements(String etag) {
+		var response = fetchMetadataResponse("/v1/updates/announcements", etag).join();
+		return response != null && response.statusCode() == 404 ? fetchMetadataResponse("/v1/updates", null).join() : response;
+	}
+
+	private static String privateAnnouncements() {
+		try {
+			return ProtectedGet.loadCatalog(BetterPvApiEndpoint.base().resolve("/hypixel/announcements"), TIMEOUT, BetterPvSessionAuth.requestScope());
+		} catch (Exception ignored) { return null; }
+	}
+
 	static HttpRequest metadataRequest(URI base, String path, String etag) {
 		HttpRequest.Builder request = VyrivHttp.updateRequest(base.resolve(path))
-			.timeout(TIMEOUT)
+			.timeout(path.contains("manifest=1") ? Duration.ofSeconds(25) : TIMEOUT)
 			.header("Accept", "application/json")
 			.GET();
 		if (etag != null) request.header("If-None-Match", etag);
@@ -135,8 +147,8 @@ public final class VyaddonsUpdateChecker {
 		try {
 			HttpRequest request = metadataRequest(BetterPvApiEndpoint.base(), path, etag);
 			var pendingResponse = HypixelApiClient.http().sendAsync(request,
-				HttpResponse.BodyHandlers.limiting(VyrivHttp.textBody(), METADATA_LIMIT_BYTES));
-			return pendingResponse.copy().orTimeout(TIMEOUT.toSeconds(), TimeUnit.SECONDS).handle((response, failure) -> {
+				HttpResponse.BodyHandlers.limiting(VyrivHttp.textBody(), path.contains("manifest=1") ? 300_000 : METADATA_LIMIT_BYTES));
+			return pendingResponse.copy().orTimeout(path.contains("manifest=1") ? 25 : TIMEOUT.toSeconds(), TimeUnit.SECONDS).handle((response, failure) -> {
 				if (failure != null) pendingResponse.cancel(true);
 				return failure == null ? response : null;
 			});
@@ -233,52 +245,7 @@ public final class VyaddonsUpdateChecker {
 
 	/** Numeric comparison ("1.0.10" > "1.0.9"). Null when either side isn't a plain dotted version. */
 	static Integer compareVersions(String installedRaw, String latestRaw) {
-		String installed = displayVersion(installedRaw);
-		String latest = displayVersion(latestRaw);
-		String installedPre = suffix(installed);
-		String latestPre = suffix(latest);
-		int[] a = numericParts(core(installed));
-		int[] b = numericParts(core(latest));
-		if (a == null || b == null) {
-			return null;
-		}
-		for (int i = 0; i < Math.max(a.length, b.length); i++) {
-			int x = i < a.length ? a[i] : 0;
-			int y = i < b.length ? b[i] : 0;
-			if (x != y) {
-				return Integer.compare(x, y);
-			}
-		}
-		// Same numbers: a prerelease ("1.0.3-beta") is older than the matching release.
-		if (installedPre.isEmpty() == latestPre.isEmpty()) {
-			return 0;
-		}
-		return installedPre.isEmpty() ? 1 : -1;
-	}
-
-	private static String core(String version) {
-		int dash = version.indexOf('-');
-		return dash >= 0 ? version.substring(0, dash) : version;
-	}
-
-	private static String suffix(String version) {
-		int dash = version.indexOf('-');
-		return dash >= 0 ? version.substring(dash + 1).toLowerCase(Locale.ROOT) : "";
-	}
-
-	private static int[] numericParts(String version) {
-		if (version.isEmpty()) {
-			return null;
-		}
-		String[] parts = version.split("\\.");
-		int[] out = new int[parts.length];
-		for (int i = 0; i < parts.length; i++) {
-			if (!parts[i].matches("\\d{1,9}")) {
-				return null;
-			}
-			out[i] = Integer.parseInt(parts[i]);
-		}
-		return out;
+		return dev.vy.updater.UpdateManifest.compareVersions(installedRaw, latestRaw);
 	}
 
 	private record Target(String modId, String label, String modrinthUrl, int color) {

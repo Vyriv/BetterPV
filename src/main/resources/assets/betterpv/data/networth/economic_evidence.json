@@ -1,0 +1,2430 @@
+{
+  "schema": 1,
+  "sources": {
+    "catalogue": "https://api.hypixel.net/v2/resources/skyblock/items",
+    "neu": "https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO",
+    "wiki": "https://hypixelskyblock.minecraft.wiki/"
+  },
+  "rules": {
+    "ATOMSPLIT_KATANA": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Atomsplit_Katana",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "AXE_OF_THE_SHREDDED": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Halberd_of_the_Shredded",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "BEASTSLAYERS_CODEX": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 1000000
+    },
+    "BIG_BRAIN_TALISMAN": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Big_Brain_Talisman",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "BIOANALYSIS_ARTIFACT": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 3000000,
+      "merchant": "Rusty"
+    },
+    "BLAZE_GENERATOR_12": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Blaze_Minion",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "coins": 2000000,
+      "ingredients": {
+        "BLAZE_GENERATOR_11": 1,
+        "ENCHANTED_BLAZE_ROD": 16
+      },
+      "nativeBound": false,
+      "tradeable": true,
+      "auctionable": false
+    },
+    "BLESSED_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Blessed_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "BLOBFISH_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Blobfish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "BLOBFISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Blobfish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "BLOBFISH_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Blobfish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "BONZO_MASK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Bonzo's_Mask",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "salable": false
+    },
+    "BOOK_OF_PROGRESSION": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 100000,
+      "merchant": "Rusty [ a ]"
+    },
+    "BOUQUET_OF_LIES": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Bouquet_of_Lies",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "BRONZE_TROPHY_FISHING_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "nativeBound": true,
+      "coins": 1000000,
+      "merchant": "Odger"
+    },
+    "BRONZE_TROPHY_FROG_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Bronze_Trophy_Frog_Sack",
+      "evidence": "Documented vendor/replacement purchase. Costs are coins, not Bits or other currencies.",
+      "nativeBound": true,
+      "coins": 50000,
+      "merchant": "Researcher Ribery"
+    },
+    "BULLFROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Bullfrog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "CACTUS_KNIFE_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Cactus_Knife",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "CAMPFIRE_TALISMAN_21": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Campfire_God_Badge",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "CARNIVAL_TICKET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Carnival_Ticket",
+      "evidence": "Free nontradeable activity tickets have no fixed coin redemption. Zero coin acquisition basis; game outcomes and crafting utility are not assigned an invented coin rate.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "CAVE_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Cave_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "COCO_CHOPPER_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Cocoa_Chopper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false,
+      "salable": false
+    },
+    "COMMEMORATIVE_MASON_JAR": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Commemorative_Mason_Jar",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "COMMON_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Common_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "DARK_CLAYMORE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Dark_Claymore",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "DAVIDS_CLOAK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 50000,
+      "merchant": "Rusty"
+    },
+    "DEAD_MANS_JOURNAL": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Dead_Man%27s_Hunt",
+      "evidence": "The documented lake dialogue explicitly consumes one Dead Mans Chestplate and returns the journal. Use that acquisition input, not zero.",
+      "nativeBound": true,
+      "tradeable": false,
+      "auctionable": false,
+      "ingredients": {
+        "DEAD_MANS_CHESTPLATE": 1
+      }
+    },
+    "DIAMOND_HUNTER_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 2500000
+    },
+    "DIAMOND_HUNTER_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 2500000
+    },
+    "DIAMOND_HUNTER_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 2500000
+    },
+    "DIAMOND_HUNTER_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 2500000
+    },
+    "DIAMOND_NECRON_HEAD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 10000000
+    },
+    "DIVAN_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Boots_of_Divan",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "DIVAN_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Chestplate_of_Divan",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "DWARVEN_METAL_DETECTOR": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Metal_Detector",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "EERIE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Eerie_Pet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "EERIE_TOY": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Eerie_Toy",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "ingredients": {
+        "NIGHTMARE_NULLIFIER": 1
+      }
+    },
+    "EERIE_TREAT": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Eerie_Treat",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "ingredients": {
+        "SEWER_FISH": 10
+      }
+    },
+    "EXPLODING_FROG_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Exploding_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "EXPLODING_FROG_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Exploding_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "FIERY_AURORA_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Fiery_Aurora_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "FIERY_AURORA_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Fiery_Aurora_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "FIERY_AURORA_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Fiery_Aurora_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "FIRE_VEIL_WAND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Fire_Veil_Wand",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "FLORID_ZOMBIE_SWORD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Florid_Zombie_Sword",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "FLYFISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Flyfish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "FUNGI_CUTTER_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Fungi_Cutter",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false,
+      "salable": false
+    },
+    "GEMSTONE_DRILL_4": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Jasper_Drill_X",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "GEMSTONE_GAUNTLET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Gemstone_Gauntlet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true
+    },
+    "GOLDEN_FISH_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Golden_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Golden_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Golden_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "GOLD_PROFESSOR_HEAD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Golden_Professor_Head",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true
+    },
+    "GOLD_SADAN_HEAD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Golden_Sadan_Head",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true
+    },
+    "GUSHER_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "GUSHER_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "GUSHER_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "HEARTFIRE_DAGGER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Pyrochaos_Dagger",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true
+    },
+    "HEARTMAW_DAGGER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Deathripper_Dagger",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true
+    },
+    "HELIANTHUS_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helianthus_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "salable": false
+    },
+    "HELIANTHUS_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helianthus_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "salable": false
+    },
+    "HELIANTHUS_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helianthus_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "salable": false
+    },
+    "HELIANTHUS_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helianthus_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "salable": false
+    },
+    "HELIX_ARMOR_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helix_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "HELIX_CHOPPER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Helix_Chopper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "HELLFIRE_ROD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Hellfire_Rod",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "HIGHLANDS_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Highlands_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "HYPERION": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Hyperion",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "ICE_SPRAY_WAND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Ice_Spray_Wand",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "INFERNAL_CRIMSON_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Crimson_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFERNAL_CRIMSON_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Crimson_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFERNAL_CRIMSON_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Crimson_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFERNAL_TERROR_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Terror_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFERNAL_TERROR_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Terror_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFERNAL_TERROR_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Infernal_Terror_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "INFINIDIRT_WAND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/InfiniDirt%E2%84%A2_Wand",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "ingredients": {
+        "JACOBS_TICKET": 1
+      }
+    },
+    "JAKE_PLUSHIE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 15000,
+      "merchant": "Rusty"
+    },
+    "KARATE_FISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Karate_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "KUUDRA": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Kuudra_Pet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false
+    },
+    "KUUDRA_CAVITY": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Kuudra_Teeth_Plaque",
+      "evidence": "Final-form bound commemorative quest trophy, identified by its NBT rarity; no sale or consumed redemption. Earlier plaque variants are not automatically zeroed.",
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true,
+      "zeroNbtKey": "kuudraCavityRarity",
+      "zeroNbtValue": "SPECIAL"
+    },
+    "KUUDRA_FOLLOWER_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Rusty replacement costs 10 million coins plus eight Kuudra Teeth; unknown ingredient value remains partial.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 10000000,
+      "ingredients": {
+        "KUUDRA_TEETH": 8
+      }
+    },
+    "KUUDRA_FOLLOWER_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Rusty replacement costs 10 million coins plus eight Kuudra Teeth; unknown ingredient value remains partial.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 10000000,
+      "ingredients": {
+        "KUUDRA_TEETH": 8
+      }
+    },
+    "KUUDRA_FOLLOWER_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Rusty replacement costs 10 million coins plus eight Kuudra Teeth; unknown ingredient value remains partial.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 10000000,
+      "ingredients": {
+        "KUUDRA_TEETH": 8
+      }
+    },
+    "KUUDRA_FOLLOWER_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Rusty replacement costs 10 million coins plus eight Kuudra Teeth; unknown ingredient value remains partial.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "coins": 10000000,
+      "ingredients": {
+        "KUUDRA_TEETH": 8
+      }
+    },
+    "KUUDRA_RELIC": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Kuudra_Relic",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "LARGE_DUNGEON_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Dungeon_Sack",
+      "evidence": "Elizabeth purchase costs 14000 Bits. No arbitrary coin-per-Bit exchange rate is assumed.",
+      "currency": "BITS",
+      "currencyAmount": 14000
+    },
+    "LAST_BREATH": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Last_Breath",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true
+    },
+    "LAVA_HORSE_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "LAVA_HORSE_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "LAVA_HORSE_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "LEAP_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Leap_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MANA_RAY_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MANA_RAY_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MANA_RAY_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MASTER_THESIS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Master's_Thesis",
+      "evidence": "Documented vendor/replacement purchase. Costs are coins, not Bits or other currencies.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 500000,
+      "merchant": "Researcher Ribery"
+    },
+    "MELODY_HAIR": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 1000000,
+      "merchant": "Rusty"
+    },
+    "MELON_DICER_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Melon_Dicer",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "MINIATURIZED_TUBULATOR": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Miniaturized_Tubulator",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "MITHRIL_DRILL_2": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mithril_Drill_SX-R326",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "MITHRIL_PICKAXE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mithril_Pickaxe",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true,
+      "salable": true
+    },
+    "MOLDFIN_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MOLDFIN_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MOLDFIN_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "MOLTEN_BRACELET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Molten_Bracelet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "MOLTEN_NECKLACE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Molten_Necklace",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "MYTHOS_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mythos_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true,
+      "salable": false
+    },
+    "MYTHOS_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mythos_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true,
+      "salable": false
+    },
+    "MYTHOS_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mythos_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true,
+      "salable": false
+    },
+    "MYTHOS_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Mythos_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": true,
+      "salable": false
+    },
+    "OBFUSCATED_FISH_1_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_GOLD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_2_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_3_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "ODGERS_DIAMOND_TOOTH": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 2500000
+    },
+    "PICKONIMBUS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Pickonimbus_2000",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "PRIMORDIAL_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Primordial_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": true,
+      "auctionable": true,
+      "salable": false
+    },
+    "PUDDLE_JUMPER_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Puddle_Jumper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "PUDDLE_JUMPER_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Puddle_Jumper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "PUDDLE_JUMPER_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Puddle_Jumper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "PUMPKIN_DICER_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Pumpkin_Dicer",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "RANCHERS_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rancher's_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "REALITY_HOPPER_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Reality_Hopper",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "REAPER_SWORD": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Reaper_Falchion",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "RIFT_NECKLACE_OUTSIDE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rift_Necklace",
+      "evidence": "Documented vendor/replacement purchase. Costs are coins, not Bits or other currencies.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 100000,
+      "merchant": "Rusty [ a ]"
+    },
+    "ROD_OF_THE_SEA": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rod_of_the_Sea",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "ROYAL_PIGEON": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 10000,
+      "merchant": "Rusty"
+    },
+    "RUNE_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rune_Sack",
+      "evidence": "Elizabeth purchase costs 14000 Bits. No arbitrary coin-per-Bit exchange rate is assumed.",
+      "currency": "BITS",
+      "currencyAmount": 14000
+    },
+    "SAFARI_BELT": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 50000,
+      "merchant": "Rusty [ a ]",
+      "includesModifiers": true
+    },
+    "SAFETY_BADGE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 100,
+      "merchant": "Rusty"
+    },
+    "SCORPION_FOIL": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Scorpion_Foil",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "SEAL_OF_THE_FAMILY": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 10000000,
+      "merchant": "Rusty"
+    },
+    "SEA_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Sea_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SHARK_SCALE_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Shark_Scale_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "SHARK_SCALE_CHESTPLATE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Shark_Scale_Chestplate",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "SHARK_SCALE_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Shark_Scale_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "SHARK_SCALE_LEGGINGS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Shark_Scale_Leggings",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "SILVER_TROPHY_FISHING_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Odger",
+      "evidence": "Odger replacement shop; original reward unlock is required.",
+      "nativeBound": true,
+      "coins": 5000000,
+      "merchant": "Odger"
+    },
+    "SILVER_TROPHY_FROG_SACK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Silver_Trophy_Frog_Sack",
+      "evidence": "Documented vendor/replacement purchase. Costs are coins, not Bits or other currencies.",
+      "nativeBound": true,
+      "coins": 100000,
+      "merchant": "Researcher Ribery"
+    },
+    "SKELETON_FISH_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Skeleton_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SKELETON_FISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Skeleton_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SKELETON_FISH_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Skeleton_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLICE_OF_BLUEBERRY_CAKE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slice_of_Blueberry_Cake",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLICE_OF_CHEESECAKE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slice_of_Lemon_Cheesecake",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLICE_OF_GREEN_VELVET_CAKE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slice_of_Matcha_Cake",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLICE_OF_RED_VELVET_CAKE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slice_of_Red_Velvet_Cake",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLICE_OF_STRAWBERRY_SHORTCAKE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slice_of_Strawberry_Shortcake",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SLUGFISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Slugfish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SOUL_CAMPFIRE_TALISMAN_21": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Soul_Campfire_Badge",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false
+    },
+    "SOUL_FISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Soul_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SPEED_WITHER_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Maxor's_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "STARRED_BONZO_STAFF": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Bonzo's_Staff",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "STARRED_DAEDALUS_AXE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Daedalus_Blade",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "STARRED_SHADOW_FURY": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Shadow_Fury",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "STARRED_SPIRIT_MASK": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Spirit_Mask",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "STEAMING_HOT_FLOUNDER_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SULPHUR_SKITTER_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "SUNFLOWER_GENERATOR_12": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Sunflower_Minion",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "ingredients": {
+        "SUNFLOWER_GENERATOR_11": 1,
+        "COMPACTED_SUNFLOWER": 32
+      },
+      "nativeBound": false,
+      "tradeable": true,
+      "auctionable": false
+    },
+    "SURVIVOR_CUBE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 20000000,
+      "merchant": "Rusty"
+    },
+    "TERMINATOR": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Terminator",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "TEST_BUCKET_PLEASE_IGNORE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Test_Bucket_Please_Ignore",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "THEORETICAL_HOE_CANE_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Turing_Sugar_Cane_Cutter",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "THEORETICAL_HOE_SUNFLOWER_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Eclipse_Sickle",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "THEORETICAL_HOE_WHEAT_3": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Euclid's_Wheat_Sickle",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false
+    },
+    "THUNDER_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Thunder_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "TINY_DANCER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Tiny_Dancer",
+      "evidence": "Bound quest/event reward or reusable quest marker; no consumed priced acquisition ingredients or sale/salvage conversion documented.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "TREECAPITATOR_AXE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Treecapitator",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "TREE_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Tree_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "TWO_IQ_POINT": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Two_IQ_Points",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "VANILLE_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_BRONZE": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Volcanic_Stonefish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Volcanic_Stonefish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_SILVER": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Volcanic_Stonefish",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "WARDEN_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Warden_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "WEDDING_RING_9": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Legendary_Ring_of_Love",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "WETLANDS_FROG_DIAMOND": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Wetlands_Frog",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU.",
+      "tradeable": false,
+      "auctionable": false,
+      "salable": false,
+      "nativeBound": true
+    },
+    "WET_NAPKIN": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Wet_Napkin",
+      "evidence": "Bound quest proof. Unlock credit persists without possession; the prerequisite donation is not a redeemable balance or consumed item recipe.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "freeReward": true,
+      "noEconomicConversion": true
+    },
+    "WISE_WITHER_BOOTS": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Storm's_Boots",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "WISE_WITHER_HELMET": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Storm's_Helmet",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "WITHER_GOGGLES": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Wither_Goggles",
+      "evidence": "Wiki item properties and obtaining/usage, checked against cached catalogue and NEU."
+    },
+    "WOLF_PAW": {
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it.",
+      "tradeable": false,
+      "auctionable": false,
+      "nativeBound": true,
+      "coins": 1000000,
+      "merchant": "Rusty"
+    },
+    "ENDERMAN_MASK": {
+      "coins": 1000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MOLE_HAT": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "KELLY_TSHIRT": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "CHARLIE_TROUSERS": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MELODY_SHOES": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DRAGON_SHORTBOW": {
+      "coins": 100000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "VOID_SWORD": {
+      "coins": 200000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ALCHEMISTS_STAFF": {
+      "coins": 200000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "HUNTER_KNIFE": {
+      "coins": 500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "FALLEN_STAR_HAT": {
+      "coins": 500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_WHITE_BELT": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_YELLOW_BELT": {
+      "coins": 2000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_GREEN_BELT": {
+      "coins": 3000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_BLUE_BELT": {
+      "coins": 4000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_BROWN_BELT": {
+      "coins": 5000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DOJO_BLACK_BELT": {
+      "coins": 6000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_BONZO_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_SCARF_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_PROFESSOR_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_THORN_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_LIVID_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DIAMOND_SADAN_HEAD": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ELEANOR_CAP": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ELEANOR_TUNIC": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ELEANOR_TROUSERS": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ELEANOR_SLIPPERS": {
+      "coins": 10000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "UNCOMMON_KUUDRA_CHUNK": {
+      "coins": 100000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "RARE_KUUDRA_CHUNK": {
+      "coins": 250000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "EPIC_KUUDRA_CHUNK": {
+      "coins": 500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "LEGENDARY_KUUDRA_CHUNK": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "REAPER_GEM": {
+      "coins": 20000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ARCHAEOLOGIST_COMPASS": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "VOTER_BADGE": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "VOTER_BADGE_VIP": {
+      "coins": 35000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "VOTER_BADGE_ELITE": {
+      "coins": 50000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "VOTER_BADGE_SUPREME": {
+      "coins": 75000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "KING_TALISMAN": {
+      "coins": 500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "SHADY_RING": {
+      "coins": 500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "CAT_TALISMAN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "LYNX_TALISMAN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "CHEETAH_TALISMAN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "FROZEN_CHICKEN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "PIGS_FOOT": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "JACOBUS_REGISTER": {
+      "coins": 2000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "CROOKED_ARTIFACT": {
+      "coins": 2000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ORGAN_DONOR_TALISMAN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ORGAN_DONOR_RING": {
+      "coins": 2500000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ORGAN_DONOR_ARTIFACT": {
+      "coins": 5000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "BIOANALYSIS_TALISMAN": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "BIOANALYSIS_RING": {
+      "coins": 2000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "RUSTYS_MINECART": {
+      "coins": 500,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "RUSTY_SHIP_ENGINE": {
+      "coins": 500,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "GIFT_COMPASS": {
+      "coins": 1000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MINING_3_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "CRYSTAL_NUCLEUS_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "ROYAL_COMPASS": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "FORAGING_1_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "BAYOU_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "LOTUS_ATOLL_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "TORRHUS_SAFARI_ENTRANCE_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MINING_1_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MINING_2_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "MUSEUM_TRAVEL_SCROLL": {
+      "coins": 10000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "NOPE_THE_FISH": {
+      "coins": 20000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "PROMISING_SPADE": {
+      "coins": 45000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "FALLEN_STAR_TRACKER": {
+      "coins": 50000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "POLISHED_PEBBLE": {
+      "coins": 100000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "SILKY_LICHEN": {
+      "coins": 100000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DWARVEN_TANKARD": {
+      "coins": 100000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "JINGLE_BELLS": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "DUST_THE_FISH": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "EON_THE_FISH": {
+      "coins": 1000000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "THE_CAKE": {
+      "coins": 1333337,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Documented Rusty replacement, unlocked reward required; tier is restored where the shop specifies it."
+    },
+    "IQ_POINT": {
+      "nativeBound": true,
+      "tradeable": false,
+      "auctionable": false,
+      "coins": 0,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/IQ_Point",
+      "evidence": "Nontradeable minigame reward with no coin/material purchase input. Zero coin acquisition cost; no coin-per-Mote conversion is assumed."
+    }
+  },
+  "conversions": {
+    "BLOBFISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 4,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "BLOBFISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 8,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "BLOBFISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 12,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "BLOBFISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 16,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "FLYFISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "FLYFISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "FLYFISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "FLYFISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 400,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 700,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 1000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GOLDEN_FISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 1300,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GUSHER_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GUSHER_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GUSHER_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "GUSHER_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "KARATE_FISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "KARATE_FISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "KARATE_FISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "KARATE_FISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "LAVA_HORSE_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 12,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "LAVA_HORSE_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 16,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "LAVA_HORSE_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 20,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "LAVA_HORSE_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 24,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MANA_RAY_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MANA_RAY_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MANA_RAY_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MANA_RAY_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MOLDFIN_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MOLDFIN_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MOLDFIN_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "MOLDFIN_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SKELETON_FISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SKELETON_FISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SKELETON_FISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SKELETON_FISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SLUGFISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SLUGFISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SLUGFISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SLUGFISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SOUL_FISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SOUL_FISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SOUL_FISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SOUL_FISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "STEAMING_HOT_FLOUNDER_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 20,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "STEAMING_HOT_FLOUNDER_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 28,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "STEAMING_HOT_FLOUNDER_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "STEAMING_HOT_FLOUNDER_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SULPHUR_SKITTER_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SULPHUR_SKITTER_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SULPHUR_SKITTER_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "SULPHUR_SKITTER_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VANILLE_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VANILLE_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VANILLE_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VANILLE_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 240,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 20,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 28,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "VOLCANIC_STONEFISH_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 16,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 24,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_1_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_2_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_2_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 60,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_2_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_2_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 120,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_3_BRONZE": {
+      "output": "MAGMA_FISH",
+      "amount": 400,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_3_SILVER": {
+      "output": "MAGMA_FISH",
+      "amount": 700,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_3_GOLD": {
+      "output": "MAGMA_FISH",
+      "amount": 1000,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "OBFUSCATED_FISH_3_DIAMOND": {
+      "output": "MAGMA_FISH",
+      "amount": 1300,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Fish",
+      "nativeBound": true
+    },
+    "COMMON_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 8,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "COMMON_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 16,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "COMMON_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "COMMON_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "EXPLODING_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 12,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "EXPLODING_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 24,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "EXPLODING_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "EXPLODING_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "LEAP_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 24,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "LEAP_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 48,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "LEAP_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 96,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "LEAP_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 192,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "WETLANDS_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 20,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "WETLANDS_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "WETLANDS_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "WETLANDS_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "REALITY_HOPPER_BRONZE": {
+      "output": "LOTUS",
+      "amount": 20,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "REALITY_HOPPER_SILVER": {
+      "output": "LOTUS",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "REALITY_HOPPER_GOLD": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "REALITY_HOPPER_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BLESSED_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 32,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BLESSED_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 64,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BLESSED_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 128,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BLESSED_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 256,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BULLFROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BULLFROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BULLFROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "BULLFROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 320,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "SEA_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 40,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "SEA_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "SEA_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "SEA_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 320,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "CAVE_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "CAVE_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "CAVE_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 320,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "CAVE_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 640,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "HIGHLANDS_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "HIGHLANDS_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "HIGHLANDS_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 320,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "HIGHLANDS_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 640,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "TREE_FROG_BRONZE": {
+      "output": "LOTUS",
+      "amount": 80,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "TREE_FROG_SILVER": {
+      "output": "LOTUS",
+      "amount": 160,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "TREE_FROG_GOLD": {
+      "output": "LOTUS",
+      "amount": 320,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "TREE_FROG_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 640,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "PUDDLE_JUMPER_BRONZE": {
+      "output": "LOTUS",
+      "amount": 128,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "PUDDLE_JUMPER_SILVER": {
+      "output": "LOTUS",
+      "amount": 192,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "PUDDLE_JUMPER_GOLD": {
+      "output": "LOTUS",
+      "amount": 256,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    },
+    "PUDDLE_JUMPER_DIAMOND": {
+      "output": "LOTUS",
+      "amount": 512,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Trophy_Frogs",
+      "nativeBound": true
+    }
+  },
+  "zeroBasePets": [
+    "KUUDRA",
+    "EERIE"
+  ],
+  "families": [
+    {
+      "prefix": "WEDDING_RING_",
+      "coins": 1000000,
+      "nativeBound": true,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Ring of Love replacement levels up to match highest unlocked level."
+    },
+    {
+      "prefix": "CAMPFIRE_TALISMAN_",
+      "coins": 10000,
+      "nativeBound": true,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Campfire Initiate Badge replacement upgrades to highest obtained tier."
+    },
+    {
+      "prefix": "SOUL_CAMPFIRE_TALISMAN_",
+      "coins": 10000,
+      "nativeBound": true,
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Rusty",
+      "evidence": "Soul Campfire Initiate Badge replacement upgrades to highest obtained tier."
+    }
+  ],
+  "enchantments": {
+    "ENCHANTMENT_TELEKINESIS_1": {
+      "knownZero": true,
+      "reason": "Obsolete Telekinesis has no functional upgrade or current acquisition value",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Auto-pickup"
+    },
+    "ENCHANTMENT_SMELTING_TOUCH_1": {
+      "knownZero": true,
+      "reason": "Former table enchantment, now removed; no priced incremental upgrade remains",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Smelting_Touch"
+    },
+    "ENCHANTMENT_LOOTING_3": {
+      "reference": "ENCHANTMENT_LOOTING_NEW_3",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Looting"
+    },
+    "ENCHANTMENT_LOOTING_4": {
+      "reference": "ENCHANTMENT_LOOTING_NEW_4",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Looting"
+    },
+    "ENCHANTMENT_LUCK_6": {
+      "reference": "ENCHANTMENT_LOOTING_NEW_6",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Luck"
+    },
+    "ENCHANTMENT_SUNDER_5": {
+      "reference": "ENCHANTMENT_HARVESTING_5",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Harvesting",
+      "evidence": "Removed farming-axe fortune enchantment; Harvesting applies to farming tools at the same level and equivalent fortune."
+    },
+    "ENCHANTMENT_SUNDER_6": {
+      "reference": "ENCHANTMENT_HARVESTING_6",
+      "source": "https://hypixelskyblock.minecraft.wiki/w/Harvesting",
+      "evidence": "Use the current same-level farming-fortune book acquisition reference; do not invent a Sunder market."
+    }
+  }
+}

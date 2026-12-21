@@ -80,6 +80,10 @@ public final class DungeonPage {
 		return this.overlay;
 	}
 
+	public boolean hasTextInputFocus() {
+		return this.focus != FieldFocus.NONE && !this.overlay.isOpen();
+	}
+
 	public void blurField() {
 		this.focus = FieldFocus.NONE;
 		this.replaceOnType = false;

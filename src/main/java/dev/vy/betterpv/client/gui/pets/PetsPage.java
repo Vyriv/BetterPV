@@ -102,6 +102,8 @@ public final class PetsPage {
 
 	private void updateCatalogue(NeuRepoCache.PetData data) {
 		this.petData = data;
+		this.sorted = sortPets(PetListRules.visibleOwned(this.snapshot.pets()), this.sortMode);
+		this.selected = this.sorted.isEmpty() ? -1 : Math.max(0, Math.min(this.selected, this.sorted.size() - 1));
 		var types = PetLoreResolver.petTypes(data);
 		java.util.Set<String> owned = new java.util.HashSet<>();
 		java.util.Map<String, Integer> ownedBestTier = new java.util.HashMap<>();

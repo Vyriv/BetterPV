@@ -6,12 +6,17 @@ import com.google.gson.JsonObject;
 import dev.vy.betterpv.client.gui.inventories.SkyBlockItemFactory;
 import dev.vy.betterpv.client.price.HypixelItemsCache;
 import dev.vy.betterpv.client.price.ItemPricer;
+import dev.vy.betterpv.client.price.NetworthPrices;
+import dev.vy.betterpv.client.price.EconomicClassifier;
+import dev.vy.betterpv.client.price.EnchantmentEconomics;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import com.mojang.serialization.JsonOps;
 import net.minecraft.nbt.Tag;
 
 public final class ItemWorth {
@@ -25,6 +30,11 @@ public final class ItemWorth {
 		"CHARM", new UpgradeEnchant("CHAIN_END_TIMES", 6),
 		"VENOMOUS", new UpgradeEnchant("FATEFUL_STINGER", 7)
 	);
+
+	private static double componentPrice(String id) {
+		var price = NetworthPrices.component(id);
+		return price == null ? 0 : price.value();
+	}
 
 	private ItemWorth() {
 	}
@@ -55,21 +65,57 @@ public final class ItemWorth {
 
 		List<Part> parts = new ArrayList<>();
 		CompoundTag ea = stack.extraAttributes();
+		var economicClass = EconomicClassifier.classify(stack.id(), ea, stack.lore());
 		if (ea == null || ea.isEmpty()) {
-			double material = ItemPricer.materialPrice(stack.id()) * Math.max(0L, stack.count());
+			var reference = economicClass.knownZero() ? new NetworthPrices.Reference(0, economicClass.evidence(), false) : NetworthPrices.material(stack.id());
+			double material = reference == null ? 0 : reference.value() * Math.max(0L, stack.count());
 			if (material > 0) {
 				parts.add(Part.item(baseItemLabel(stack), material, itemNameColor(stack)));
+			} else if (reference == null) {
+				parts.add(Part.note(Section.BASE, "Price unavailable"));
 			}
+			if (reference != null && reference.estimated()) parts.add(Part.note(Section.BASE, "Estimated price: " + reference.basis()));
 			return new Breakdown(Math.max(0, material), List.copyOf(parts));
 		}
 
 		JsonObject skyblockItem = HypixelItemsCache.get(stack.id());
 		String itemId = resolveItemId(stack, skyblockItem, includeCosmetics);
-		double base = ItemPricer.price(itemId) * stack.count();
+		boolean book = "ENCHANTED_BOOK".equals(stack.id());
+		Double cleanBase = book ? null : NetworthPrices.knownZeroBase(itemId);
+		if (!book && economicClass.knownZero()) cleanBase = 0D;
+		if (!book && cleanBase == null) cleanBase = ItemPricer.basePrice(itemId);
+		NetworthPrices.Reference baseReference = null;
+		Double wholeFallback = null;
+		if (!book && cleanBase == null) {
+			boolean cosmeticModifiers = NbtAttrs.has(ea, "skin") || NbtAttrs.has(ea, "dye_item")
+				|| NbtAttrs.has(ea, "is_shiny") || NbtAttrs.has(ea, "runes") || NbtAttrs.has(ea, "color");
+			boolean wholeComparableAllowed = includeCosmetics || !cosmeticModifiers;
+			Double whole = null;
+			if (wholeComparableAllowed && !ItemPricer.isBazaarProduct(itemId)) {
+				try {
+					whole = ItemPricer.comparableVariant(itemId, NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, ea).getAsJsonObject());
+				} catch (RuntimeException ignored) { }
+			}
+			if (whole != null) {
+				double wholeValue = whole * stack.count();
+				parts.add(Part.item(baseItemLabel(stack), wholeValue, itemNameColor(stack)));
+				parts.add(Part.note(Section.BASE, "Matched whole-item variant"));
+				return new Breakdown(wholeValue, parts);
+			}
+			baseReference = NetworthPrices.base(itemId);
+			cleanBase = baseReference == null ? null : baseReference.value();
+			if (cleanBase == null && wholeComparableAllowed) {
+				var reference = NetworthPrices.whole(itemId);
+				wholeFallback = reference == null ? null : reference.value();
+			}
+		}
+		double base = cleanBase == null ? 0 : cleanBase * stack.count();
 		double total = base;
 		if (base > 0) {
 			parts.add(Part.item(baseItemLabel(stack), base, itemNameColor(stack)));
 		}
+		if (baseReference != null && baseReference.estimated()) parts.add(Part.note(Section.BASE, "Estimated price: " + baseReference.basis()));
+		if (baseReference != null && !baseReference.complete()) parts.add(Part.note(Section.BASE, "Price unavailable for some acquisition/conversion inputs"));
 
 		total += addPotatoParts(parts, ea);
 		double recombVal = recomb(stack, skyblockItem, ea);
@@ -125,6 +171,15 @@ public final class ItemWorth {
 		total += addRodParts(parts, ea);
 		total += addEnchantParts(parts, stack, ea);
 		total += addBookParts(parts, stack, ea);
+		for (var attribute : NbtAttrs.intMap(ea, "attributes").entrySet()) {
+			if ("ATTRIBUTE_SHARD".equals(stack.id())) continue; // The shard itself is the base, not an applied upgrade.
+			var reference = NetworthPrices.attribute(attribute.getKey(), attribute.getValue());
+			double value = reference == null ? 0 : reference.value();
+			if (value > 0) {
+				parts.add(Part.other("Attribute", InventoryDecoder.prettyWords(attribute.getKey()), value));
+				total += value;
+			} else parts.add(Part.note(Section.OTHER, "Component unavailable: " + InventoryDecoder.prettyWords(attribute.getKey())));
+		}
 
 		if (includeCosmetics) {
 			double dyeVal = dye(ea);
@@ -141,14 +196,23 @@ public final class ItemWorth {
 				parts.add(Part.other("Rune", InventoryDecoder.prettyWords(type) + " " + tier, runeVal));
 				total += runeVal;
 			}
-			double skinVal = soulboundSkin(stack, ea);
+			double skinVal = itemId.contains("_SKINNED_") ? 0 : soulboundSkin(stack, ea);
 			if (skinVal > 0) {
 				String skin = NbtAttrs.string(ea, "skin");
 				parts.add(Part.other("Skin", SkyBlockItemFactory.plainDisplayName(skin), skinVal));
 				total += skinVal;
 			}
+			if (NbtAttrs.has(ea, "is_shiny")) parts.add(Part.note(Section.OTHER, "Component unavailable: shiny premium"));
 		}
 
+		if (!book && cleanBase == null) {
+			double wholeValue = wholeFallback == null ? 0 : wholeFallback * stack.count();
+			if (wholeValue > 0 && wholeValue >= total) {
+				return new Breakdown(wholeValue, List.of(Part.item(baseItemLabel(stack), wholeValue, itemNameColor(stack)),
+					Part.note(Section.BASE, "Whole-item market estimate includes comparable upgrades")));
+			}
+			parts.add(Part.note(Section.BASE, "Price unavailable for clean base"));
+		}
 		return new Breakdown(Math.max(0, total), List.copyOf(parts));
 	}
 
@@ -160,7 +224,20 @@ public final class ItemWorth {
 		public static Breakdown empty() {
 			return new Breakdown(0, List.of());
 		}
+
+		public boolean complete() {
+			return !missingBase() && !missingComponents();
+		}
+		public boolean missingBase() { return parts.stream().anyMatch(part -> part.section() == Section.BASE && part.label().startsWith("Price unavailable")); }
+		public boolean missingComponents() { return parts.stream().anyMatch(part -> part.label().startsWith("Component unavailable")); }
+		public Coverage coverage() {
+			if (missingBase() || missingComponents()) return total > 0 ? Coverage.PARTIAL : Coverage.UNAVAILABLE;
+			if (total == 0) return Coverage.KNOWN_ZERO;
+			return parts.stream().anyMatch(part -> part.label().startsWith("Estimated price") || part.label().startsWith("Whole-item market estimate"))
+				? Coverage.ESTIMATED : Coverage.VALUED;
+		}
 	}
+	public enum Coverage { VALUED, ESTIMATED, KNOWN_ZERO, PARTIAL, UNAVAILABLE }
 
 	public enum Section {
 		BASE("Base item"),
@@ -266,14 +343,14 @@ public final class ItemWorth {
 		}
 		double total = 0;
 		int hot = Math.min(count, 10);
-		double hotVal = ItemPricer.price("HOT_POTATO_BOOK") * hot * NetworthData.worth("hotPotatoBook", 1);
+		double hotVal = componentPrice("HOT_POTATO_BOOK") * hot * NetworthData.worth("hotPotatoBook", 1);
 		if (hotVal > 0) {
 			parts.add(Part.upgrade("HPB's", hot + "/10", hotVal));
 			total += hotVal;
 		}
 		if (count > 10) {
 			int fuming = count - 10;
-			double fumVal = ItemPricer.price("FUMING_POTATO_BOOK") * fuming * NetworthData.worth("fumingPotatoBook", 0.6);
+			double fumVal = componentPrice("FUMING_POTATO_BOOK") * fuming * NetworthData.worth("fumingPotatoBook", 0.6);
 			if (fumVal > 0) {
 				parts.add(Part.upgrade("Fuming", fuming + "/5", fumVal));
 				total += fumVal;
@@ -298,6 +375,7 @@ public final class ItemWorth {
 		Map<String, Integer> ignored = NetworthData.ignoredEnchants();
 		List<String> stacking = NetworthData.stackingEnchants();
 		List<String> ignoreSilex = NetworthData.ignoreSilex();
+		var appliedUpgradeItems = new java.util.HashSet<String>();
 		for (var entry : enchants.entrySet()) {
 			String name = entry.getKey().toUpperCase(Locale.ROOT);
 			int value = entry.getValue();
@@ -310,21 +388,39 @@ public final class ItemWorth {
 			}
 			int displayLevel = stacking.contains(name) ? 1 : value;
 			double line = 0;
+			boolean missingUpgrade = false;
+			int baseEnchantLevel = stacking.contains(name) ? 1 : value;
 			if ("EFFICIENCY".equals(name) && value >= 6 && !ignoreSilex.contains(stack.id())) {
 				int efficiencyLevel = value - ("STONK_PICKAXE".equals(stack.id()) ? 6 : 5);
 				if (efficiencyLevel > 0) {
-					line += ItemPricer.price("SIL_EX") * efficiencyLevel * NetworthData.worth("silex", 0.75);
+					line += componentPrice("SIL_EX") * efficiencyLevel * NetworthData.worth("silex", 0.75);
+					baseEnchantLevel = value - efficiencyLevel;
 				}
 			}
-			UpgradeEnchant upgrade = ENCHANT_UPGRADES.get(name);
-			if (upgrade != null && value >= upgrade.tier()) {
-				line += ItemPricer.price(upgrade.item()) * NetworthData.worth("enchantmentUpgrades", 0.8);
+			var plan = EnchantmentEconomics.plan(name, value);
+			if (plan != null) {
+				baseEnchantLevel = plan.baseLevel();
+				for (var upgrade : plan.upgrades()) if (appliedUpgradeItems.add(upgrade.item())) {
+					var price = NetworthPrices.component(upgrade.item());
+					if (price == null) missingUpgrade = true;
+					else line += price.value() * NetworthData.worth("enchantmentUpgrades", 0.8);
+				}
+			} else {
+				UpgradeEnchant upgrade = ENCHANT_UPGRADES.get(name);
+				if (upgrade != null && value >= upgrade.tier()) {
+					var price = NetworthPrices.component(upgrade.item());
+					if (price == null) missingUpgrade = true;
+					else line += price.value() * NetworthData.worth("enchantmentUpgrades", 0.8);
+					baseEnchantLevel = upgrade.tier() - 1;
+				}
 			}
-			line += ItemPricer.price("ENCHANTMENT_" + name + "_" + value);
+			var bookReference = NetworthPrices.component("ENCHANTMENT_" + name + "_" + baseEnchantLevel);
+			if (bookReference != null) line += bookReference.value();
 			if (line > 0) {
 				children.add(Part.detail(Section.ENCHANTMENTS, enchantLabel(name, displayLevel), line));
 				total += line;
 			}
+			if (bookReference == null || missingUpgrade) parts.add(Part.note(Section.ENCHANTMENTS, "Component unavailable: " + enchantLabel(name, displayLevel)));
 		}
 		if (total > 0) {
 			children.sort((a, b) -> Double.compare(b.amount(), a.amount()));
@@ -350,11 +446,12 @@ public final class ItemWorth {
 		for (var entry : enchants.entrySet()) {
 			String name = entry.getKey().toUpperCase(Locale.ROOT);
 			int value = entry.getValue();
-			double line = ItemPricer.price("ENCHANTMENT_" + name + "_" + value);
+			var reference = NetworthPrices.component("ENCHANTMENT_" + name + "_" + value);
+			double line = reference == null ? 0 : reference.value();
 			if (line > 0) {
 				parts.add(Part.detail(Section.ENCHANTMENTS, enchantLabel(name, value), line));
 				total += line;
-			}
+			} else if (reference == null) parts.add(Part.note(Section.BASE, "Price unavailable for book enchantment " + enchantLabel(name, value)));
 		}
 		return total;
 	}
@@ -407,7 +504,7 @@ public final class ItemWorth {
 				type = underscore > 0 ? key.substring(0, underscore) : key;
 			}
 			String id = (tier + "_" + type + "_GEM").toUpperCase(Locale.ROOT);
-			double line = ItemPricer.price(id) * NetworthData.worth("gemstone", 1);
+			double line = componentPrice(id) * NetworthData.worth("gemstone", 1);
 			if (line > 0) {
 				String label = InventoryDecoder.prettyWords(tier) + " " + InventoryDecoder.prettyWords(type);
 				buckets.merge(id, new GemBucket(label, line, 1), GemBucket::plus);
@@ -436,7 +533,7 @@ public final class ItemWorth {
 		}
 		double total = 0;
 		for (String id : scrolls) {
-			double line = ItemPricer.price(id.toUpperCase(Locale.ROOT)) * NetworthData.worth("necronBladeScroll", 1);
+			double line = componentPrice(id.toUpperCase(Locale.ROOT)) * NetworthData.worth("necronBladeScroll", 1);
 			if (line > 0) {
 				parts.add(Part.other("Scroll", SkyBlockItemFactory.plainDisplayName(id), line));
 				total += line;
@@ -457,7 +554,7 @@ public final class ItemWorth {
 		if (count <= 0) {
 			return 0;
 		}
-		double val = ItemPricer.price(itemId) * count * mult;
+		double val = componentPrice(itemId) * count * mult;
 		if (val > 0) {
 			parts.add(Part.upgrade(label, count > 1 ? "x" + count : "", val));
 		}
@@ -475,7 +572,7 @@ public final class ItemWorth {
 		if (!NbtAttrs.has(ea, key)) {
 			return 0;
 		}
-		double val = ItemPricer.price(itemId) * mult;
+		double val = componentPrice(itemId) * mult;
 		if (val > 0) {
 			parts.add(Part.upgrade(label, "", val));
 		}
@@ -489,7 +586,7 @@ public final class ItemWorth {
 			if (part == null || part.isBlank()) {
 				continue;
 			}
-			double line = ItemPricer.price(part.toUpperCase(Locale.ROOT)) * NetworthData.worth("drillPart", 1);
+			double line = componentPrice(part.toUpperCase(Locale.ROOT)) * NetworthData.worth("drillPart", 1);
 			if (line > 0) {
 				parts.add(Part.other("Drill Part", SkyBlockItemFactory.plainDisplayName(part), line));
 				total += line;
@@ -509,7 +606,7 @@ public final class ItemWorth {
 			if (id == null || id.isBlank()) {
 				continue;
 			}
-			double line = ItemPricer.price(id.toUpperCase(Locale.ROOT)) * NetworthData.worth("rodPart", 1);
+			double line = componentPrice(id.toUpperCase(Locale.ROOT)) * NetworthData.worth("rodPart", 1);
 			if (line > 0) {
 				parts.add(Part.other(InventoryDecoder.prettyWords(key), SkyBlockItemFactory.plainDisplayName(id), line));
 				total += line;
@@ -561,12 +658,28 @@ public final class ItemWorth {
 	private static String resolveItemId(InventoryDecoder.Stack stack, JsonObject skyblockItem, boolean includeCosmetics) {
 		String itemId = stack.id();
 		CompoundTag ea = stack.extraAttributes();
+		if (NetworthPrices.knownZeroBase(itemId) != null) return itemId;
+		if ("ATTRIBUTE_SHARD".equals(itemId)) {
+			var attributes = NbtAttrs.intMap(ea, "attributes");
+			if (attributes.size() == 1) {
+				var attribute = attributes.entrySet().iterator().next();
+				String exact = "ATTRIBUTE_SHARD_" + attribute.getKey().toUpperCase(Locale.ROOT) + ";" + attribute.getValue();
+				if (ItemPricer.networthBasePrice(exact) != null) return exact;
+				if (attribute.getValue() == 1) {
+					var definition = dev.vy.betterpv.client.data.AttributeShardsData.def(attribute.getKey());
+					if (definition != null && ItemPricer.networthBasePrice(definition.priceId()) != null) return definition.priceId();
+					String reference = "ATTRIBUTE_SHARD_" + attribute.getKey().toUpperCase(Locale.ROOT);
+					if (ItemPricer.networthBasePrice(reference) != null) return reference;
+				}
+				return exact;
+			}
+		}
 		String skin = NbtAttrs.string(ea, "skin");
 		if (includeCosmetics && skin != null && !skin.isBlank()) {
 			String skinned = itemId + "_SKINNED_" + skin;
-			if (ItemPricer.price(skinned) > ItemPricer.price(itemId)) {
-				return skinned;
-			}
+			Double skinnedBase = ItemPricer.networthBasePrice(skinned);
+			Double plainBase = ItemPricer.networthBasePrice(itemId);
+			if (skinnedBase != null && (plainBase == null || skinnedBase > plainBase)) return skinned;
 		}
 		if ("RUNE".equals(itemId) || "UNIQUE_RUNE".equals(itemId)) {
 			CompoundTag runes = NbtAttrs.compound(ea, "runes");
@@ -579,12 +692,9 @@ public final class ItemWorth {
 		if ("NEW_YEAR_CAKE".equals(itemId)) {
 			return "NEW_YEAR_CAKE_" + NbtAttrs.intValue(ea, "new_years_cake", 0);
 		}
-		if (includeCosmetics && NbtAttrs.has(ea, "is_shiny") && ItemPricer.price(itemId + "_SHINY") > 0) {
-			return itemId + "_SHINY";
-		}
-		if (itemId.startsWith("STARRED_") && ItemPricer.price(itemId) <= 0) {
+		if (itemId.startsWith("STARRED_") && ItemPricer.networthBasePrice(itemId) == null) {
 			String unstarred = itemId.substring("STARRED_".length());
-			if (ItemPricer.price(unstarred) > 0) {
+			if (ItemPricer.networthBasePrice(unstarred) != null) {
 				return unstarred;
 			}
 		}
@@ -607,7 +717,7 @@ public final class ItemWorth {
 		if (!(hasEnchants || allows || accessory)) {
 			return 0;
 		}
-		return ItemPricer.price("RECOMBOBULATOR_3000") * NetworthData.worth("recombobulator", 0.8);
+		return componentPrice("RECOMBOBULATOR_3000") * NetworthData.worth("recombobulator", 0.8);
 	}
 
 	private static int upgradeLevel(CompoundTag ea) {
@@ -633,7 +743,7 @@ public final class ItemWorth {
 		List<String> stars = NetworthData.masterStars();
 		double total = 0;
 		for (int i = 0; i < starsUsed && i < stars.size(); i++) {
-			total += ItemPricer.price(stars.get(i)) * NetworthData.worth("masterStar", 1);
+			total += componentPrice(stars.get(i)) * NetworthData.worth("masterStar", 1);
 		}
 		return total;
 	}
@@ -668,10 +778,10 @@ public final class ItemWorth {
 		int amount = upgrade.has("amount") ? upgrade.get("amount").getAsInt() : 0;
 		if (upgrade.has("essence_type")) {
 			String type = upgrade.get("essence_type").getAsString().toUpperCase(Locale.ROOT);
-			return ItemPricer.price("ESSENCE_" + type) * amount * NetworthData.worth("essence", 0.75);
+			return componentPrice("ESSENCE_" + type) * amount * NetworthData.worth("essence", 0.75);
 		}
 		if (upgrade.has("item_id")) {
-			return ItemPricer.price(upgrade.get("item_id").getAsString()) * amount;
+			return componentPrice(upgrade.get("item_id").getAsString()) * amount;
 		}
 		return 0;
 	}
@@ -683,7 +793,7 @@ public final class ItemWorth {
 		}
 		double min = Double.POSITIVE_INFINITY;
 		for (String id : NetworthData.enrichments()) {
-			double price = ItemPricer.price(id);
+			double price = componentPrice(id);
 			if (price > 0) {
 				min = Math.min(min, price);
 			}
@@ -709,7 +819,7 @@ public final class ItemWorth {
 		if (item == null) {
 			return 0;
 		}
-		return ItemPricer.price(item) * NetworthData.worth("reforge", 1);
+		return componentPrice(item) * NetworthData.worth("reforge", 1);
 	}
 
 	private static double dye(CompoundTag ea) {
@@ -717,11 +827,11 @@ public final class ItemWorth {
 		if (dye == null || dye.isBlank()) {
 			return 0;
 		}
-		return ItemPricer.price(dye) * NetworthData.worth("dye", 0.9);
+		return componentPrice(dye) * NetworthData.worth("dye", 0.9);
 	}
 
 	private static double runeOnItem(InventoryDecoder.Stack stack, CompoundTag ea) {
-		if (stack.id().startsWith("RUNE")) {
+		if (stack.id().startsWith("RUNE") || "UNIQUE_RUNE".equals(stack.id())) {
 			return 0;
 		}
 		CompoundTag runes = NbtAttrs.compound(ea, "runes");
@@ -731,18 +841,18 @@ public final class ItemWorth {
 		String type = runes.keySet().iterator().next();
 		int tier = NbtAttrs.intValue(runes, type, 1);
 		String id = ("RUNE_" + type + "_" + tier).toUpperCase(Locale.ROOT);
-		return ItemPricer.price(id) * NetworthData.worth("runes", 0.6);
+		return componentPrice(id) * NetworthData.worth("runes", 0.6);
 	}
 
 	private static double soulboundSkin(InventoryDecoder.Stack stack, CompoundTag ea) {
 		String skin = NbtAttrs.string(ea, "skin");
-		if (skin == null || skin.isBlank() || !stack.soulbound()) {
+		if (skin == null || skin.isBlank()) {
 			return 0;
 		}
 		if (stack.id().contains(skin)) {
 			return 0;
 		}
-		return ItemPricer.price(skin) * NetworthData.worth("soulboundSkins", 0.8);
+		return componentPrice(skin) * (stack.soulbound() ? NetworthData.worth("soulboundSkins", 0.8) : 1.0);
 	}
 
 	private record UpgradeEnchant(String item, int tier) {

@@ -182,6 +182,10 @@ public final class InventoryDecoder {
 		}
 		categories.put("equipment", equipmentLayouts);
 
+		JsonObject garden = InventoryDecodeSupport.obj(member.get("garden_player_data"));
+		JsonObject toolkit = garden == null ? null : InventoryDecodeSupport.obj(garden.get("farming_toolkit"));
+		categories.put("farming_toolkit", parseToolkit(toolkit).stream()
+			.filter(slot -> !slot.inUse() && slot.stack() != null).map(ToolkitItem::stack).toList());
 		categories.put("museum", MuseumInventoryDecoder.parseMuseum(museumMember));
 		categories.put("sacks", SackDecoder.parseSacks(member, inventory));
 		categories.put("essence", parseEssence(member));

@@ -123,6 +123,8 @@ public final class ProfileSnapshot {
 	private final String networthText;
 	private final double purseCoins;
 	private final double bankCoins;
+	public record BankBalances(Double personal, Double coop) {}
+	private final BankBalances bankBalances;
 	private final List<BankTransaction> bankTransactions;
 	private final List<SkillEntry> skills;
 	private final List<SlayerEntry> slayers;
@@ -239,6 +241,16 @@ public final class ProfileSnapshot {
 		EmblemInfo emblems,
 		dev.vy.betterpv.client.slayer.SlayerMayorMods slayerMods
 	) {
+		this(playerName, playerUuid, profileName, skyBlockLevel, skyBlockXpIntoLevel, weightText, networthText,
+			purseCoins, bankCoins, bankTransactions, skills, slayers, social, runecrafting, activeSlayer, emblems, slayerMods,
+			new BankBalances(null, bankCoins));
+	}
+
+	private ProfileSnapshot(String playerName, UUID playerUuid, String profileName, int skyBlockLevel, int skyBlockXpIntoLevel,
+		String weightText, String networthText, double purseCoins, double bankCoins, List<BankTransaction> bankTransactions,
+		List<SkillEntry> skills, List<SlayerEntry> slayers, SkillEntry social, SkillEntry runecrafting,
+		ActiveSlayerQuest activeSlayer, EmblemInfo emblems, dev.vy.betterpv.client.slayer.SlayerMayorMods slayerMods, BankBalances bankBalances) {
+		this.bankBalances = bankBalances;
 		this.playerName = playerName;
 		this.playerUuid = playerUuid;
 		this.profileName = profileName;
@@ -370,12 +382,20 @@ public final class ProfileSnapshot {
 		return this.slayerMods;
 	}
 
+	public BankBalances bankBalances() { return bankBalances; }
+
+	public ProfileSnapshot withBankBalances(Double personal, Double coop) {
+		return new ProfileSnapshot(playerName, playerUuid, profileName, skyBlockLevel, skyBlockXpIntoLevel, weightText, networthText,
+			purseCoins, (personal == null ? 0 : personal) + (coop == null ? 0 : coop), bankTransactions, skills, slayers,
+			social, runecrafting, activeSlayer, emblems, slayerMods, new BankBalances(personal, coop));
+	}
+
 	public ProfileSnapshot withWeightText(String weightText) {
 		return new ProfileSnapshot(
 			this.playerName, this.playerUuid, this.profileName, this.skyBlockLevel, this.skyBlockXpIntoLevel,
 			weightText, this.networthText, this.purseCoins, this.bankCoins, this.bankTransactions,
 			this.skills, this.slayers, this.social, this.runecrafting, this.activeSlayer, this.emblems,
-			this.slayerMods
+			this.slayerMods, this.bankBalances
 		);
 	}
 
@@ -384,7 +404,7 @@ public final class ProfileSnapshot {
 			this.playerName, this.playerUuid, this.profileName, this.skyBlockLevel, this.skyBlockXpIntoLevel,
 			this.weightText, networthText, this.purseCoins, this.bankCoins, this.bankTransactions,
 			this.skills, this.slayers, this.social, this.runecrafting, this.activeSlayer, this.emblems,
-			this.slayerMods
+			this.slayerMods, this.bankBalances
 		);
 	}
 

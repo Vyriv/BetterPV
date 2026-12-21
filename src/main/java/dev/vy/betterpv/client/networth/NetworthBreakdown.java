@@ -31,11 +31,13 @@ public final class NetworthBreakdown {
 	private final double total;
 	private final List<Line> categories;
 	private final String note;
+	private final long calculatedAt;
 
 	public NetworthBreakdown(double total, List<Line> categories, String note) {
 		this.total = total;
 		this.categories = List.copyOf(categories);
 		this.note = note == null ? "" : note;
+		this.calculatedAt = System.currentTimeMillis();
 	}
 
 	public static NetworthBreakdown empty(String note) {
@@ -53,6 +55,9 @@ public final class NetworthBreakdown {
 	public String note() {
 		return this.note;
 	}
+
+	public boolean stale() { return total > 0 && System.currentTimeMillis() - calculatedAt > 420_000L; }
+	public boolean approximate() { return stale() || note.contains("networth is partial"); }
 
 	public List<String> tooltipLines() {
 		return tooltipStyledLines().stream()
@@ -86,9 +91,12 @@ public final class NetworthBreakdown {
 				PvTooltip.Span.of(" (" + share(line.value()) + ")", PvDraw.COLOR_MUTED)
 			)));
 		}
-		if (!this.note.isBlank()) {
-			lines.add(PvTooltip.Line.of(this.note, PvDraw.COLOR_MUTED));
+		String displayNote = this.note.replaceAll("\\d+ item stacks and \\d+ pets have unresolved base prices; \\d+ item stacks have missing optional components; networth is partial\\.", "")
+			.replaceAll("\\d+ item stacks use estimated prices\\.", "").trim();
+		if (!displayNote.isBlank()) {
+			lines.add(PvTooltip.Line.of(displayNote, PvDraw.COLOR_MUTED));
 		}
+		if (stale()) lines.add(PvTooltip.Line.of("Market valuation is stale. Refresh the profile for current prices.", PvDraw.COLOR_MUTED));
 		lines.add(PvTooltip.Line.of("", PvDraw.COLOR_MUTED));
 		lines.add(profileValueLine());
 		lines.add(PvTooltip.Line.of("(Price estimated with cookies)", PvDraw.COLOR_MUTED));

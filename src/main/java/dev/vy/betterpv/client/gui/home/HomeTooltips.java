@@ -104,16 +104,22 @@ final class HomeTooltips {
 	}
 
 	static List<PvTooltip.Line> coins(ProfileSnapshot snapshot) {
-		return coins(snapshot.purseCoins(), snapshot.bankCoins());
+		return coins(snapshot.purseCoins(), snapshot.bankBalances().personal(), snapshot.bankBalances().coop());
 	}
 
 	/** Full, unshortened purse and bank values. */
 	static List<PvTooltip.Line> coins(double purse, double bank) {
+		return coins(purse, null, bank);
+	}
+
+	static List<PvTooltip.Line> coins(double purse, Double personal, Double coop) {
 		List<PvTooltip.Line> lines = new ArrayList<>();
 		lines.add(PvTooltip.Line.title("Coins", PvDraw.COLOR_TEXT));
 		lines.add(PvTooltip.Line.divider());
 		lines.add(PvTooltip.Line.row("Purse", PvDraw.COLOR_MUTED, FormatUtil.commas(Math.round(purse)), PvDraw.COLOR_GOLD));
-		lines.add(PvTooltip.Line.row("Bank", PvDraw.COLOR_MUTED, FormatUtil.commas(Math.round(bank)), PvDraw.COLOR_GOLD));
+		if (personal != null) lines.add(PvTooltip.Line.row("Personal Bank", PvDraw.COLOR_MUTED, FormatUtil.commas(Math.round(personal)), PvDraw.COLOR_GOLD));
+		if (coop != null) lines.add(PvTooltip.Line.row("Co-op Bank", PvDraw.COLOR_MUTED, FormatUtil.commas(Math.round(coop)), PvDraw.COLOR_GOLD));
+		lines.add(PvTooltip.Line.row("Total Coins", PvDraw.COLOR_MUTED, FormatUtil.commas(Math.round(purse + (personal == null ? 0 : personal) + (coop == null ? 0 : coop))), PvDraw.COLOR_GOLD));
 		return lines;
 	}
 

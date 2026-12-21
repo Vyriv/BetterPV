@@ -25,14 +25,41 @@ configurations {
 	sparkRuntime
 }
 
+def devAuthVersion = ["26.2": "1.1.1", "26.3": "1.2.1"][project.name]
+def devDataRoot = new File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "BetterPV-dev")
+def clientRunDir = new File(devDataRoot, "minecraft/${project.name}")
+
 dependencies {
+	implementation project(":pricing-client")
+	include project(":pricing-client")
+	implementation project(":update-client")
+	include project(":update-client")
 	testImplementation "junit:junit:4.13.2"
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	localRuntime "net.litetex.mcm:dev-auth-neo:${devAuthVersion}"
 
 	// Spark profiler for the Loom run folder - https://spark.lucko.me/
 	sparkRuntime "maven.modrinth:spark:${rootProject.property('spark_version')}"
+}
+
+loom.runs.named("client") {
+	runDirectory.set(clientRunDir)
+	systemProperties.put("devauth.enabled", "1")
+	systemProperties.put("devauth.account", "betterpv-dev")
+	systemProperties.put("devauth.state-dir", new File(devDataRoot, "auth").absolutePath)
+	if (providers.gradleProperty("betterpvHttp11").map { it.toBoolean() }.getOrElse(false)) {
+		systemProperties.put("betterpv.http11", "true")
+	}
+	def httpTraceId = providers.gradleProperty("betterpvHttpTraceId").orNull
+	if (httpTraceId != null) systemProperties.put("betterpv.httpTraceId", httpTraceId)
+	def localTrustStore = new File(devDataRoot, "api/client-truststore")
+	if (providers.gradleProperty("betterpvLocalApi").map { it.toBoolean() }.getOrElse(localTrustStore.isFile())) {
+		systemProperties.put("betterpv.devApi", "https://127.0.0.1:8443")
+		systemProperties.put("javax.net.ssl.trustStore", localTrustStore.absolutePath)
+		systemProperties.put("javax.net.ssl.trustStorePassword", "changeit")
+	}
 }
 
 tasks.register("prepareSpark", Copy) {
@@ -42,8 +69,18 @@ tasks.register("prepareSpark", Copy) {
 	duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
+tasks.register("prepareClientSpark", Copy) {
+	from configurations.sparkRuntime
+	into new File(clientRunDir, "mods")
+	rename { String fileName -> "spark.jar" }
+	duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}
+
 afterEvaluate {
-	tasks.matching { it.name == "runClient" || it.name == "runServer" }.configureEach {
+	tasks.matching { it.name == "runClient" }.configureEach {
+		dependsOn("prepareClientSpark")
+	}
+	tasks.matching { it.name == "runServer" }.configureEach {
 		dependsOn("prepareSpark")
 	}
 }
@@ -81,6 +118,14 @@ java {
 
 tasks.withType(Test).configureEach {
 	workingDir = layout.buildDirectory.get().asFile
+}
+
+tasks.register("benchmarkNameStyleMatcher", JavaExec) {
+	group = "verification"
+	description = "Runs the cosmetic name matcher microbenchmark."
+	dependsOn("testClasses")
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = "dev.vy.betterpv.client.cosmetics.NameStyleMatcherBenchmark"
 }
 
 tasks.withType(Jar).configureEach {

@@ -58,6 +58,10 @@ public final class SlayerCalcOverlay {
 		this.fieldFocus = true;
 	}
 
+	public boolean hasTextInputFocus() { return this.open && this.fieldFocus; }
+
+	public void blurField() { this.fieldFocus = false; this.replaceOnType = false; }
+
 	public void close() {
 		this.open = false;
 		this.slayer = null;

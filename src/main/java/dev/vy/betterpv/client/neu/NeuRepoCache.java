@@ -694,6 +694,7 @@ public final class NeuRepoCache {
 		petData = nextPetData;
 		MISS.clear();
 		displayNameIndexSize = -1;
+		dev.vy.betterpv.client.price.NetworthPrices.catalogReady();
 		return next.size();
 	}
 

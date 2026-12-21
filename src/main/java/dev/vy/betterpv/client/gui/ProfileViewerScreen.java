@@ -52,12 +52,16 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
+import dev.vy.betterpv.mixin.UpdaterTooltipAccessor;
+import dev.vy.updater.UpdaterInput;
+import dev.vy.updater.SharedUpdaterV2;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
 public final class ProfileViewerScreen extends Screen {
+	private final UpdaterInput updaterInput = new UpdaterInput();
 	private static final int PAD = 8;
 	private static final int TARGET_GUI_SCALE = 2;
 	private static final int BOTTOM_FIT_ROOM = 39;
@@ -73,6 +77,8 @@ public final class ProfileViewerScreen extends Screen {
 	private final RecordsPage homeRecordsPage = new RecordsPage();
 	private final EssencePage homeEssencePage = new EssencePage();
 	private final DungeonPage dungeonPage = new DungeonPage();
+	private final CalculatorInputFocus calculatorInput = new CalculatorInputFocus(
+		this::calculatorFieldFocused, this::blurCalculatorFields, this::calculatorFocusChanged);
 	private final DungeonChestsPage dungeonChestsPage = new DungeonChestsPage();
 	private final InventoryPage inventoryPage = new InventoryPage();
 	private final PetsPage petsPage = new PetsPage();
@@ -330,6 +336,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void removed() {
+		if (this.getFocused() == this.calculatorInput) this.setFocused(null);
 		cancelCatInvasion();
 		if (this.profileLoad != null) this.profileLoad.close();
 		this.bestiaryPage.clearSelection();
@@ -462,7 +469,18 @@ public final class ProfileViewerScreen extends Screen {
 	}
 
 	@Override
+	protected void extractBlurredBackground(GuiGraphicsExtractor graphics) {
+		// Minecraft allows only one blur per frame. Reserve it for the modal.
+		if (!SharedUpdaterV2.active()) super.extractBlurredBackground(graphics);
+	}
+
+	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		boolean modal = SharedUpdaterV2.active();
+		if (modal) {
+			setDragging(false);
+			this.scaleSlider.mouseReleased(InputConstants.MOUSE_BUTTON_LEFT);
+		}
 		if (this.catTrigger.firstDisplay()) this.catInvasion = new CatInvasion(Minecraft.getInstance(), this.catTrigger);
 		long catFrameStart = this.catInvasion == null ? 0 : System.nanoTime();
 		int screenWidth = this.width;
@@ -504,8 +522,8 @@ public final class ProfileViewerScreen extends Screen {
 		this.scaleViewport = ProfileViewerScale.viewport(
 			screenWidth, screenHeight, framebufferWidth, framebufferHeight, guiScale, selectedPercent, bounds
 		);
-		int virtualMouseX = (int) Math.round(this.scaleViewport.toVirtualX(mouseX));
-		int virtualMouseY = (int) Math.round(this.scaleViewport.toVirtualY(mouseY));
+		int virtualMouseX = UpdaterInput.parentCoordinate(modal, (int) Math.round(this.scaleViewport.toVirtualX(mouseX)));
+		int virtualMouseY = UpdaterInput.parentCoordinate(modal, (int) Math.round(this.scaleViewport.toVirtualY(mouseY)));
 
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(this.scaleViewport.offsetX(), this.scaleViewport.offsetY());
@@ -531,10 +549,11 @@ public final class ProfileViewerScreen extends Screen {
 			this.width = previousWidth;
 			this.height = previousHeight;
 			graphics.pose().popMatrix();
+			if (!modal) syncCalculatorFocus();
 		}
 
-		int sliderMouseX = (int) Math.round(this.sliderViewport.toVirtualX(mouseX));
-		int sliderMouseY = (int) Math.round(this.sliderViewport.toVirtualY(mouseY));
+		int sliderMouseX = UpdaterInput.parentCoordinate(modal, (int) Math.round(this.sliderViewport.toVirtualX(mouseX)));
+		int sliderMouseY = UpdaterInput.parentCoordinate(modal, (int) Math.round(this.sliderViewport.toVirtualY(mouseY)));
 		graphics.nextStratum();
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(this.sliderViewport.offsetX(), this.sliderViewport.offsetY());
@@ -576,6 +595,13 @@ public final class ProfileViewerScreen extends Screen {
 			this.scaleViewport.toScreenX(panelX + panelW), this.scaleViewport.toScreenY(panelY + panelH))) {
 			this.catInvasion = null;
 		}
+		if (modal) {
+			// Minecraft extracts widget tooltips and text hover effects after the screen.
+			var deferred = (UpdaterTooltipAccessor) (Object) graphics;
+			deferred.betterpv$setUpdaterTooltip(null);
+			deferred.betterpv$setUpdaterHover(null);
+		}
+		SharedUpdaterV2.drawPopup(this, graphics, this.font, this.width, this.height, mouseX, mouseY);
 	}
 
 	private void extractProfileRenderState(
@@ -632,7 +658,8 @@ public final class ProfileViewerScreen extends Screen {
 				|| this.searchHistory.blocksMouse(mouseX, mouseY);
 			int bodyMouseX = popupOwnsMouse ? -10_000 : mouseX;
 			int bodyMouseY = popupOwnsMouse ? -10_000 : mouseY;
-			this.homePage.setModelLook(mouseX, mouseY);
+			this.homePage.setModelLook(SharedUpdaterV2.active() ? panelX + panelW / 2 : mouseX,
+				SharedUpdaterV2.active() ? panelY + panelH / 2 : mouseY);
 			renderBody(
 				graphics, panelX + PAD, panelY + PAD, panelW - PAD * 2, panelH - PAD * 2, bodyMouseX, bodyMouseY, delta
 			);
@@ -654,45 +681,47 @@ public final class ProfileViewerScreen extends Screen {
 			}
 
 			graphics.nextStratum();
-			DeferredTooltipLayer.render(
-				graphics,
-				this.font,
-				this.width,
-				this.height,
-				panelX,
-				panelY,
-				panelW,
-				panelH,
-				bodyMouseX,
-				bodyMouseY,
-				this.tab,
-				activeSub(PvSubTab.HOME_OVERVIEW),
-				this.profileSelector,
-				this.inventoryLayout,
-				this.bestiaryLayout,
-				this.inventoryBar,
-				this.homePage,
-				this.homeMiscPage,
-				this.homeRecordsPage,
-				this.homeEssencePage,
-				this.dungeonPage,
-				this.dungeonChestsPage,
-				this.petsPage,
-				this.auctionPage,
-				this.collectionsPage,
-				this.gardenPage,
-				this.miningPage,
-				this.foragingPage,
-				this.fishingPage,
-				this.fishingTrophyTrialPage,
-				this.crimsonPage,
-				this.riftPage,
-				this.museumPage,
-				this.eventsPage,
-				this.inventoryPage,
-				this.bestiaryPage,
-				this.rankingsPage
-			);
+			if (!SharedUpdaterV2.active()) {
+				DeferredTooltipLayer.render(
+					graphics,
+					this.font,
+					this.width,
+					this.height,
+					panelX,
+					panelY,
+					panelW,
+					panelH,
+					bodyMouseX,
+					bodyMouseY,
+					this.tab,
+					activeSub(PvSubTab.HOME_OVERVIEW),
+					this.profileSelector,
+					this.inventoryLayout,
+					this.bestiaryLayout,
+					this.inventoryBar,
+					this.homePage,
+					this.homeMiscPage,
+					this.homeRecordsPage,
+					this.homeEssencePage,
+					this.dungeonPage,
+					this.dungeonChestsPage,
+					this.petsPage,
+					this.auctionPage,
+					this.collectionsPage,
+					this.gardenPage,
+					this.miningPage,
+					this.foragingPage,
+					this.fishingPage,
+					this.fishingTrophyTrialPage,
+					this.crimsonPage,
+					this.riftPage,
+					this.museumPage,
+					this.eventsPage,
+					this.inventoryPage,
+					this.bestiaryPage,
+					this.rankingsPage
+				);
+			}
 
 			if (dungeonOverview()) {
 				this.dungeonPage.renderOverlay(graphics, this.font, this.width, this.height,
@@ -1131,6 +1160,16 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
+		updaterInput.pressButton(click.button(), SharedUpdaterV2.active());
+		if (SharedUpdaterV2.click(this, click.x(), click.y(), click.button() == InputConstants.MOUSE_BUTTON_LEFT)) return true;
+		try {
+			return handleMouseClicked(click, doubled);
+		} finally {
+			syncCalculatorFocus();
+		}
+	}
+
+	private boolean handleMouseClicked(MouseButtonEvent click, boolean doubled) {
 		if (click == null) {
 			return super.mouseClicked(click, doubled);
 		}
@@ -1224,11 +1263,13 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
+		if (SharedUpdaterV2.active()) return;
 		super.mouseMoved(virtualMouseX(mouseX), virtualMouseY(mouseY));
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent click, double dragX, double dragY) {
+		if (click != null && updaterInput.drag(click.button(), SharedUpdaterV2.active())) return true;
 		if (click == null) {
 			return super.mouseDragged(click, dragX, dragY);
 		}
@@ -1241,6 +1282,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent click) {
+		if (click != null && updaterInput.releaseButton(click.button(), SharedUpdaterV2.active())) return true;
 		if (click == null) {
 			return super.mouseReleased(click);
 		}
@@ -1292,6 +1334,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (SharedUpdaterV2.scroll(mouseX, mouseY, scrollY)) return true;
 		if (!uiInteractive()) {
 			return true;
 		}
@@ -1388,10 +1431,32 @@ public final class ProfileViewerScreen extends Screen {
 	}
 
 	@Override
+	public boolean keyReleased(KeyEvent event) {
+		if (updaterInput.releaseKey(event.key(), SharedUpdaterV2.active())) return true;
+		return super.keyReleased(event);
+	}
+
+	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (updaterInput.repeatedKey(event.key(), SharedUpdaterV2.active())) return true;
+		if (SharedUpdaterV2.key(event.key())) return true;
+		try {
+			return handleKeyPressed(event);
+		} finally {
+			syncCalculatorFocus();
+		}
+	}
+
+	private boolean handleKeyPressed(KeyEvent event) {
 		if (event != null) {
 			if (event.key() == InputConstants.KEY_ESCAPE) cancelCatInvasion();
 			if (this.searchHistory.keyPressed(event.key()) || this.socialsMenu.keyPressed(event.key())) {
+				return true;
+			}
+			if (calculatorFieldFocused()) {
+				if (dungeonOverview()) this.dungeonPage.keyPressed(event.key());
+				else this.homePage.slayerKeyPressed(event.key());
+				// Focused text owns keys, including arrows and Tab, before screen shortcuts.
 				return true;
 			}
 			boolean typingInvSearch = this.inventorySearch != null
@@ -1454,6 +1519,36 @@ public final class ProfileViewerScreen extends Screen {
 		return super.keyPressed(event);
 	}
 
+	private boolean calculatorFieldFocused() {
+		return uiInteractive() && (dungeonOverview() && this.dungeonPage.hasTextInputFocus()
+			|| this.tab == PvTab.HOME && activeSub(PvSubTab.HOME_OVERVIEW) == PvSubTab.HOME_OVERVIEW
+				&& this.homePage.slayerTextInputFocused());
+	}
+
+	private void blurCalculatorFields() {
+		this.dungeonPage.blurField();
+		this.homePage.blurSlayerField();
+	}
+
+	private void syncCalculatorFocus() {
+		if (calculatorFieldFocused()) {
+			if (this.getFocused() != this.calculatorInput) {
+				this.searchHistory.close();
+				this.socialsMenu.close();
+				this.setFocused(this.calculatorInput);
+			}
+		} else if (this.getFocused() == this.calculatorInput) {
+			this.setFocused(null);
+		}
+	}
+
+	private void calculatorFocusChanged(boolean focused) {
+		// SDL delivers characters only while a text-input owner is active in 26.3.
+		//? if >=26.3 {
+		/*Minecraft.getInstance().onTextInputFocusChange(this.calculatorInput, focused);
+		*///?}
+	}
+
 	private boolean museumSearchFocused() {
 		return this.tab == PvTab.MUSEUM && this.museumSearch != null
 			&& this.museumSearch.isVisible() && this.museumSearch.isFocused();
@@ -1461,7 +1556,16 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
+		if (SharedUpdaterV2.active()) return true;
 		if (event != null) {
+			if (calculatorFieldFocused()) {
+				int codepoint = event.codepoint();
+				if (Character.isBmpCodePoint(codepoint)) {
+					if (dungeonOverview()) this.dungeonPage.charTyped((char) codepoint);
+					else this.homePage.slayerCharTyped((char) codepoint);
+				}
+				return true;
+			}
 			boolean typingSearch = museumSearchFocused() || (this.inventorySearch != null
 				&& this.inventorySearch.isVisible()
 				&& this.inventorySearch.isFocused())

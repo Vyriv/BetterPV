@@ -201,6 +201,10 @@ public final class HomePage {
 		return this.slayerOverlay.charTyped(ch);
 	}
 
+	public boolean slayerTextInputFocused() { return this.slayerOverlay.hasTextInputFocus(); }
+
+	public void blurSlayerField() { this.slayerOverlay.blurField(); }
+
 	public boolean slayerOverlayOpen() {
 		return this.slayerOverlay.isOpen();
 	}

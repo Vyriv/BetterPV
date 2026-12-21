@@ -584,6 +584,8 @@ public final class ProfileFetcher {
 		if (!complete) {
 			session.prioritize(view.tab);
 			session.start();
+		} else {
+			session.requeueNetworth();
 		}
 	}
 

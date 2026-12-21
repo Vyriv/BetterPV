@@ -165,7 +165,7 @@ final class ProfileHomeParser {
 			runecrafting,
 			activeSlayer,
 			emblems
-		);
+		).withBankBalances(NetworthCalculator.personalBankBalance(member), NetworthCalculator.coopBankBalance(best));
 
 		Map<String, List<InventoryDecoder.Stack>> homeGear = InventoryDecoder.parseHomeGear(member);
 		PlayerStatsSnapshot playerStats = PlayerStatsCalculator.fromMember(member, homeGear);

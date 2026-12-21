@@ -75,6 +75,7 @@ final class HomeLeftColumn {
 	private int cachedNwValueW;
 	private int cachedWeightValueW;
 	private double cachedNwTotal = Double.NaN;
+	private boolean cachedNwApproximate;
 	private double cachedWeightTotal = Double.NaN;
 	private WeightSystem cachedWeightFormatSystem;
 	private String cachedStatusKey = "";
@@ -338,9 +339,11 @@ final class HomeLeftColumn {
 		int ty = y + PAD;
 		double nwTotal = activeNw.total();
 		String nwValue;
+		boolean approximate = activeNw.approximate();
 		if (Double.doubleToLongBits(nwTotal) != Double.doubleToLongBits(this.cachedNwTotal)
-			|| this.cachedNwValue.isEmpty()) {
+			|| this.cachedNwValue.isEmpty() || approximate != this.cachedNwApproximate) {
 			this.cachedNwTotal = nwTotal;
+			this.cachedNwApproximate = approximate;
 			if (nwTotal > 0) {
 				nwValue = FormatUtil.shortCoins(nwTotal);
 			} else if (activeNw.note() != null && activeNw.note().toLowerCase(java.util.Locale.ROOT).contains("loading")) {

@@ -97,6 +97,7 @@ public final class InventoryPage {
 	/** Accessory bag panel swapped to the missing accessories list via the top-right toggle. */
 	private boolean accessoryMissingView;
 	private MissingAccessories.Result missingResult;
+	private long missingFamilyRevision = -1;
 	private boolean missingPricedAtCompute;
 	private boolean missingRecipesAtCompute;
 	/** When true, missing list sorts by absolute net cost; otherwise by coins per MP. */
@@ -971,9 +972,10 @@ public final class InventoryPage {
 	}
 
 	private MissingAccessories.Result missingAccessories() {
+		long familyRevision = dev.vy.betterpv.client.data.MagicalPowerCalculator.accessoryFamilyRevision();
 		boolean pricesReady = ItemPricer.isReady();
 		boolean recipesReady = NeuRepoCache.isReady();
-		if (this.missingResult != null && (this.missingPricedAtCompute || !pricesReady)
+		if (this.missingResult != null && this.missingFamilyRevision == familyRevision && (this.missingPricedAtCompute || !pricesReady)
 			&& (this.missingRecipesAtCompute || !recipesReady)) {
 			return this.missingResult;
 		}
@@ -988,6 +990,7 @@ public final class InventoryPage {
 			this.snapshot.accessoryInfo().riftPrismConsumed()
 		));
 		this.missingPricedAtCompute = pricesReady;
+		this.missingFamilyRevision = dev.vy.betterpv.client.data.MagicalPowerCalculator.accessoryFamilyRevision();
 		this.missingRecipesAtCompute = recipesReady;
 		List<String> ids = new ArrayList<>(this.missingResult.entries().size());
 		for (MissingAccessories.Entry entry : this.missingResult.entries()) {

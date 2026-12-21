@@ -12,6 +12,8 @@ plugins {
 }
 
 rootProject.name = "BetterPV"
+include("pricing-client")
+include("update-client")
 
 stonecutter.create(rootProject) {
 	version("26.2").buildscript = "build.gradle"

@@ -48,4 +48,14 @@ assets/minecraft/lang/
 .vscode/
 
 # Local tests, fixtures and benchmarks
-/src/test/
+/src/test/**
+!/src/test/java/
+!/src/test/java/dev/
+!/src/test/java/dev/vy/
+!/src/test/java/dev/vy/betterpv/
+!/src/test/java/dev/vy/betterpv/client/
+!/src/test/java/dev/vy/betterpv/client/price/
+!/src/test/java/dev/vy/betterpv/client/price/NetworthPricingRegressionTest.java
+
+!/src/test/java/dev/vy/betterpv/client/gui/
+!/src/test/java/dev/vy/betterpv/client/gui/CalculatorInputFocusTest.java

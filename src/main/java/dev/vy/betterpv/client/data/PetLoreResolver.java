@@ -140,7 +140,9 @@ public final class PetLoreResolver {
 			}
 		}
 		List<PetType> result = new ArrayList<>();
+		var safariOnly = PetListRules.safariExclusiveTypes(data);
 		highest.forEach((type, index) -> {
+			if (safariOnly.contains(type.toUpperCase(Locale.ROOT))) return;
 			String exact = PetRarity.itemId(type, index);
 			String id = data.petAliases().getOrDefault(exact, exact);
 			String name = prettyId(type);

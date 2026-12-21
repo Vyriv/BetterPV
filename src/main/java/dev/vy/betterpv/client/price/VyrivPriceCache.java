@@ -1,133 +1,86 @@
 package dev.vy.betterpv.client.price;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import dev.vy.betterpv.BetterPV;
 import dev.vy.betterpv.http.VyrivHttp;
-import java.io.IOException;
+import dev.vy.pricing.MarketSnapshot;
+import dev.vy.pricing.PricingClient;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class VyrivPriceCache {
-	private static final URI PRICES_URI = URI.create("https://api.vyriv.dev/v1/prices");
-	private static final Duration TIMEOUT = Duration.ofSeconds(10);
-	private static final long REFRESH_MINUTES = 10L;
-	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-	private static final ScheduledExecutorService EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
-		Thread t = new Thread(r, "BetterPV-VyrivPrices");
-		t.setDaemon(true);
-		return t;
-	});
+	private static final String AGENT = VyrivHttp.request(URI.create("https://api.vyriv.dev/"))
+		.build().headers().firstValue("User-Agent").orElse("BetterPV/unknown");
+	private static final PricingClient CLIENT = PricingClient.shared();
+	private static final AtomicBoolean STARTED = new AtomicBoolean();
 
 	public record Snapshot(Map<String, Double> prices, Map<String, Double> bazaar, long refreshedAt, long revision) {
 		public Snapshot { prices = Map.copyOf(prices); bazaar = Map.copyOf(bazaar); }
 	}
 	private static volatile Snapshot snapshot = new Snapshot(Map.of(), Map.of(), 0L, 0L);
+	private static volatile MarketSnapshot market = MarketSnapshot.empty();
 
-	public static Snapshot snapshot() { return snapshot; }
+	private VyrivPriceCache() {}
 
-	private VyrivPriceCache() {
+	public static Snapshot snapshot() {
+		if (STARTED.get()) CLIENT.touch(AGENT);
+		return snapshot;
 	}
 
 	public static void start() {
-		EXECUTOR.execute(VyrivPriceCache::refreshSafely);
-		EXECUTOR.scheduleAtFixedRate(VyrivPriceCache::refreshSafely, REFRESH_MINUTES, REFRESH_MINUTES, TimeUnit.MINUTES);
+		if (STARTED.compareAndSet(false, true)) {
+			CLIENT.watchSpecialized(ItemPricer::pricesPublished);
+			CLIENT.watch(AGENT, VyrivPriceCache::install, body -> VyrivHttp.reportRestriction(403, body));
+		}
 	}
 
 	public static boolean isReady() {
-		return !snapshot.prices().isEmpty();
+		snapshot();
+		return market.state("bazaar") == MarketSnapshot.State.AVAILABLE
+			|| market.state("auction") == MarketSnapshot.State.AVAILABLE
+			|| market.state("valuation") == MarketSnapshot.State.AVAILABLE
+			|| (market.revision() == 0 && !snapshot.prices().isEmpty());
 	}
 
-	private static void refreshSafely() {
-		try {
-			refresh(PRICES_URI);
-		} catch (Exception exception) {
-			BetterPV.LOGGER.warn("Failed to refresh Vyriv prices", exception);
-		}
+	static MarketSnapshot market() {
+		snapshot();
+		return market;
 	}
 
-	static void refresh(URI uri) throws IOException, InterruptedException {
-		HttpRequest request = VyrivHttp.request(uri).timeout(TIMEOUT).GET().build();
-		HttpResponse<String> response = HTTP.send(request, VyrivHttp.textBody());
-		if (VyrivHttp.restrictionMessage(response.statusCode(), response.body()) != null) return;
-		if (response.statusCode() < 200 || response.statusCode() >= 300) {
-			throw new IOException("Vyriv prices HTTP " + response.statusCode());
-		}
-		JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
-		Map<String, Double> next = new HashMap<>();
-		Map<String, Double> nextBazaar = new HashMap<>();
-		// Bazaar first so materials use IB/sell. AH LBIN must not stomp sack prices.
-		loadBazaar(root.getAsJsonObject("bazaar"), next, nextBazaar);
-		loadAuctionHouse(root.getAsJsonObject("auction_house"), next);
-		if (!next.isEmpty()) {
-			snapshot = new Snapshot(next, nextBazaar, System.currentTimeMillis(), snapshot.revision() + 1L);
-			ItemPricer.pricesPublished();
-			BetterPV.LOGGER.info("Loaded {} Vyriv price entries ({} bazaar)", next.size(), nextBazaar.size());
-		}
-	}
-
-	private static void loadAuctionHouse(JsonObject section, Map<String, Double> out) {
-		if (section == null) {
-			return;
-		}
-		for (var entry : section.entrySet()) {
-			if (!entry.getValue().isJsonObject()) {
-				continue;
-			}
-			String key = entry.getKey().toUpperCase(java.util.Locale.ROOT);
-			if (out.containsKey(key)) {
-				continue;
-			}
-			JsonObject obj = entry.getValue().getAsJsonObject();
-			Double price = firstPositive(num(obj, "p3d"), num(obj, "lbin"), num(obj, "p7d"));
+	static void install(MarketSnapshot next) {
+		Map<String, Double> prices = new HashMap<>();
+		Map<String, Double> bazaar = new HashMap<>();
+		for (var entry : next.bazaar().entrySet()) {
+			Double price = entry.getValue().ask();
 			if (price != null) {
-				out.put(key, price);
+				prices.put(entry.getKey(), price);
+				bazaar.put(entry.getKey(), price);
 			}
 		}
+		var keys = new HashSet<>(next.auction().keySet());
+		keys.addAll(next.valuations().keySet());
+		for (String key : keys) {
+			String id = key.endsWith("~ANY") ? key.substring(0, key.length() - 4) : key;
+			if (next.bazaar().containsKey(id)) continue;
+			MarketSnapshot.Quote base = next.baseQuote(id);
+			MarketSnapshot.Quote quote = base.value() != null ? base : next.saleQuote(id);
+			if (quote.value() != null) prices.put(id, quote.value());
+		}
+		// The original snapshot shape remains available to bulk consumers; individual quotes use upstream timestamps.
+		long observed = Math.max(next.observedAt("bazaar"), next.observedAt("auction"));
+		market = next;
+		snapshot = new Snapshot(prices, bazaar, observed, next.revision());
+		ItemPricer.pricesPublished();
 	}
 
-	private static void loadBazaar(JsonObject section, Map<String, Double> out, Map<String, Double> bazaarOut) {
-		if (section == null) {
-			return;
-		}
-		for (var entry : section.entrySet()) {
-			if (!entry.getValue().isJsonObject()) {
-				continue;
-			}
-			JsonObject obj = entry.getValue().getAsJsonObject();
-			String key = entry.getKey().toUpperCase(java.util.Locale.ROOT);
-			Double price = firstPositive(num(obj, "ib"), num(obj, "tb"), num(obj, "is"), num(obj, "ts"));
-			if (price != null) {
-				out.put(key, price);
-				bazaarOut.put(key, price);
-			}
-		}
+	static MarketSnapshot.Quote quote(String id) {
+		MarketSnapshot view = market();
+		MarketSnapshot.Quote clean = view.baseQuote(id);
+		return clean.value() != null ? clean : view.saleQuote(id);
 	}
 
-	private static Double num(JsonObject object, String key) {
-		JsonElement element = object.get(key);
-		if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
-			double value = element.getAsDouble();
-			return value > 0 ? value : null;
-		}
-		return null;
-	}
-
-	private static Double firstPositive(Double... values) {
-		for (Double value : values) {
-			if (value != null && value > 0) {
-				return value;
-			}
-		}
-		return null;
+	static PricingClient.Specialized specialized(String id) {
+		return STARTED.get() ? CLIENT.specialized(id, AGENT) : null;
 	}
 }

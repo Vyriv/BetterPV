@@ -10,7 +10,9 @@
 	"license": "All Rights Reserved",
 	"icon": "assets/betterpv/icon.png",
 	"environment": "client",
+	"custom": { "vyriv:shared_announcements": true },
 	"entrypoints": {
+		"preLaunch": ["dev.vy.betterpv.client.BetterPvUpdaterPreLaunch"],
 		"main": [
 			"dev.vy.betterpv.BetterPV"
 		],

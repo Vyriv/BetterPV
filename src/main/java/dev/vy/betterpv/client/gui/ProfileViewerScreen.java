@@ -54,7 +54,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import dev.vy.betterpv.mixin.UpdaterTooltipAccessor;
 import dev.vy.updater.UpdaterInput;
-import dev.vy.updater.SharedUpdaterV2;
+import dev.vy.updater.SharedUpdaterV3;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -471,12 +471,12 @@ public final class ProfileViewerScreen extends Screen {
 	@Override
 	protected void extractBlurredBackground(GuiGraphicsExtractor graphics) {
 		// Minecraft allows only one blur per frame. Reserve it for the modal.
-		if (!SharedUpdaterV2.active()) super.extractBlurredBackground(graphics);
+		if (!SharedUpdaterV3.active()) super.extractBlurredBackground(graphics);
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-		boolean modal = SharedUpdaterV2.active();
+		boolean modal = SharedUpdaterV3.active();
 		if (modal) {
 			setDragging(false);
 			this.scaleSlider.mouseReleased(InputConstants.MOUSE_BUTTON_LEFT);
@@ -601,7 +601,7 @@ public final class ProfileViewerScreen extends Screen {
 			deferred.betterpv$setUpdaterTooltip(null);
 			deferred.betterpv$setUpdaterHover(null);
 		}
-		SharedUpdaterV2.drawPopup(this, graphics, this.font, this.width, this.height, mouseX, mouseY);
+		SharedUpdaterV3.drawPopup(this, graphics, this.font, this.width, this.height, mouseX, mouseY);
 	}
 
 	private void extractProfileRenderState(
@@ -658,8 +658,8 @@ public final class ProfileViewerScreen extends Screen {
 				|| this.searchHistory.blocksMouse(mouseX, mouseY);
 			int bodyMouseX = popupOwnsMouse ? -10_000 : mouseX;
 			int bodyMouseY = popupOwnsMouse ? -10_000 : mouseY;
-			this.homePage.setModelLook(SharedUpdaterV2.active() ? panelX + panelW / 2 : mouseX,
-				SharedUpdaterV2.active() ? panelY + panelH / 2 : mouseY);
+			this.homePage.setModelLook(SharedUpdaterV3.active() ? panelX + panelW / 2 : mouseX,
+				SharedUpdaterV3.active() ? panelY + panelH / 2 : mouseY);
 			renderBody(
 				graphics, panelX + PAD, panelY + PAD, panelW - PAD * 2, panelH - PAD * 2, bodyMouseX, bodyMouseY, delta
 			);
@@ -681,7 +681,7 @@ public final class ProfileViewerScreen extends Screen {
 			}
 
 			graphics.nextStratum();
-			if (!SharedUpdaterV2.active()) {
+			if (!SharedUpdaterV3.active()) {
 				DeferredTooltipLayer.render(
 					graphics,
 					this.font,
@@ -1160,8 +1160,8 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-		updaterInput.pressButton(click.button(), SharedUpdaterV2.active());
-		if (SharedUpdaterV2.click(this, click.x(), click.y(), click.button() == InputConstants.MOUSE_BUTTON_LEFT)) return true;
+		updaterInput.pressButton(click.button(), SharedUpdaterV3.active());
+		if (SharedUpdaterV3.click(this, click.x(), click.y(), click.button() == InputConstants.MOUSE_BUTTON_LEFT)) return true;
 		try {
 			return handleMouseClicked(click, doubled);
 		} finally {
@@ -1263,13 +1263,13 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
-		if (SharedUpdaterV2.active()) return;
+		if (SharedUpdaterV3.active()) return;
 		super.mouseMoved(virtualMouseX(mouseX), virtualMouseY(mouseY));
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent click, double dragX, double dragY) {
-		if (click != null && updaterInput.drag(click.button(), SharedUpdaterV2.active())) return true;
+		if (click != null && updaterInput.drag(click.button(), SharedUpdaterV3.active())) return true;
 		if (click == null) {
 			return super.mouseDragged(click, dragX, dragY);
 		}
@@ -1282,7 +1282,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent click) {
-		if (click != null && updaterInput.releaseButton(click.button(), SharedUpdaterV2.active())) return true;
+		if (click != null && updaterInput.releaseButton(click.button(), SharedUpdaterV3.active())) return true;
 		if (click == null) {
 			return super.mouseReleased(click);
 		}
@@ -1334,7 +1334,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (SharedUpdaterV2.scroll(mouseX, mouseY, scrollY)) return true;
+		if (SharedUpdaterV3.scroll(mouseX, mouseY, scrollY)) return true;
 		if (!uiInteractive()) {
 			return true;
 		}
@@ -1432,14 +1432,14 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean keyReleased(KeyEvent event) {
-		if (updaterInput.releaseKey(event.key(), SharedUpdaterV2.active())) return true;
+		if (updaterInput.releaseKey(event.key(), SharedUpdaterV3.active())) return true;
 		return super.keyReleased(event);
 	}
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (updaterInput.repeatedKey(event.key(), SharedUpdaterV2.active())) return true;
-		if (SharedUpdaterV2.key(event.key())) return true;
+		if (updaterInput.repeatedKey(event.key(), SharedUpdaterV3.active())) return true;
+		if (SharedUpdaterV3.key(event.key())) return true;
 		try {
 			return handleKeyPressed(event);
 		} finally {
@@ -1556,7 +1556,7 @@ public final class ProfileViewerScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
-		if (SharedUpdaterV2.active()) return true;
+		if (SharedUpdaterV3.active()) return true;
 		if (event != null) {
 			if (calculatorFieldFocused()) {
 				int codepoint = event.codepoint();

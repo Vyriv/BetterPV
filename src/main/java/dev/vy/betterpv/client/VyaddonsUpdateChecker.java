@@ -74,7 +74,7 @@ public final class VyaddonsUpdateChecker {
 			return;
 		}
 		CompletableFuture<JsonObject> metadata = ownsCheck ? fetchMetadata(dev.vy.updater.UpdateManifest.startupPath()) : null;
-		if (ownsCheck) dev.vy.updater.SharedUpdaterV2.initialize(metadata);
+		if (ownsCheck) dev.vy.updater.SharedUpdaterV3.initialize(metadata);
 		SharedAnnouncements.initialize(SELF, metadata, VyaddonsUpdateChecker::publicAnnouncements, VyaddonsUpdateChecker::privateAnnouncements);
 		if (metadata != null) pending = metadata.thenApply(VyaddonsUpdateChecker::parseVersions).thenApply(versions -> installed.stream()
 			.map(result -> new Result(
@@ -113,7 +113,7 @@ public final class VyaddonsUpdateChecker {
 			return;
 		}
 		shown = true;
-		if (dev.vy.updater.SharedUpdaterV2.hasSignedUpdates()) return;
+		if (dev.vy.updater.SharedUpdaterV3.hasSignedUpdates()) return;
 		for (Component line : buildLines(pending.join())) {
 			client.player.sendSystemMessage(line);
 		}

@@ -341,10 +341,10 @@ public final class ProfileFetcher {
 				.thenCompose(profilesResult -> {
 					logStage(cleaned, "profiles", startedNanos, correlation);
 					if (profilesResult.payload().isEmpty()) {
-						String authMessage = HypixelApiClient.reportAuthFailure(authScope,
-							HypixelApiClient.profilePath(id.uuid().toString().replace("-", "")), startedNanos)
-							.filter(message -> "Profiles request failed".equals(profilesResult.failure()))
-							.orElse(profilesResult.failure());
+						String authMessage = "Profiles request failed".equals(profilesResult.failure())
+							? HypixelApiClient.reportAuthFailure(authScope,
+								HypixelApiClient.profilePath(id.uuid().toString().replace("-", "")), startedNanos).orElse(profilesResult.failure())
+							: profilesResult.failure();
 						return CompletableFuture.completedFuture(fail(id.name(), authMessage));
 					}
 					JsonObject root = profilesResult.payload().get();

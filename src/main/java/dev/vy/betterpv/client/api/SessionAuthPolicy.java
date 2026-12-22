@@ -56,12 +56,12 @@ final class SessionAuthPolicy {
 		if (status == 404 || status == 405 || status == 426) return RenewOutcome.UNSUPPORTED;
 		if (status == 429) return RenewOutcome.RATE_LIMITED;
 		if (status == 409) return RenewOutcome.CONFLICT;
+		if (status == 503 && reply.retryAfterMillis() > 0L) return RenewOutcome.CONTENTION;
+		if (ProtectedGet.isTransient(status) || status >= 500) return RenewOutcome.SERVER_UNAVAILABLE;
 		if ("request_timestamp_out_of_window".equals(cause)) return RenewOutcome.CLOCK;
 		if ("session_revoked_or_expired".equals(cause) || "session_reauth_required".equals(cause)
 			|| "session_refresh_rejected".equals(cause)) return RenewOutcome.GRANT_ENDED;
 		if (status == 403) return RenewOutcome.BLOCKED;
-		if (status == 503 && reply.retryAfterMillis() > 0L) return RenewOutcome.CONTENTION;
-		if (ProtectedGet.isTransient(status) || status >= 500) return RenewOutcome.SERVER_UNAVAILABLE;
 		return RenewOutcome.PROOF_REJECTED;
 	}
 

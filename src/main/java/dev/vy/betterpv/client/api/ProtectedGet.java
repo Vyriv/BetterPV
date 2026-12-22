@@ -47,7 +47,9 @@ public final class ProtectedGet {
 		int status = response.statusCode();
 		Failure.Kind kind = status == 429 ? Failure.Kind.RATE_LIMITED
 			: isTransient(status) ? Failure.Kind.TRANSIENT : Failure.Kind.PERSISTENT;
-		throw new Failure("Catalog HTTP " + status + " requestId=" + serverRequestId(response), kind, retryAfterMillis(response));
+		var authFailure = BetterPvSessionAuth.resourceAuthFailure(response, SessionAuthPolicy.responseCause(status, response.body()));
+		String message = authFailure == BetterPvSessionAuth.Failure.NONE ? "Catalog request failed" : authFailure.userMessage();
+		throw new Failure(message + " (HTTP " + status + ") requestId=" + serverRequestId(response), kind, retryAfterMillis(response));
 	}
 
 	static HttpResponse<String> send(URI uri, Duration timeout, BetterPvSessionAuth.RequestScope scope)
@@ -86,10 +88,13 @@ public final class ProtectedGet {
 					VyrivHttp.restrictionAware(HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), HypixelApiClient.MAX_RESPONSE_BYTES)));
 			} catch (IOException exception) {
 				ProtectedGetTrace.failure(signedRequest, attempt, started, "awaiting_response", exception);
+				if (attempt == 1 && retryableTransport(exception) && budget.waitForRetry(scope, 0L)) continue;
 				throw exception;
 			}
 			ProtectedGetTrace.completed(response, attempt, started);
 			if (!BetterPvSessionAuth.isCurrent(scope)) throw new Failure("Authentication account changed", Failure.Kind.PERSISTENT, 0L);
+			if (attempt == 1 && isTransient(response.statusCode()) && !localRateLimit(response)
+				&& budget.waitForRetry(scope, retryAfterMillis(response))) continue;
 			if (response.statusCode() == 401) {
 				boolean recoverable = recoverUnauthorized(scope, response, response.body(),
 					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), attempt);
@@ -113,7 +118,8 @@ public final class ProtectedGet {
 		if (!BetterPvSessionAuth.isCurrent(scope)) return false;
 		String cause = BetterPvSessionAuth.unauthorizedCause(body);
 		boolean invalidated = BetterPvSessionAuth.handleResourceFailure(scope, response, body, elapsedMillis, attempt);
-		return BetterPvSessionAuth.invalidatesSession(cause)
+		return BetterPvSessionAuth.resourceAuthFailure(response, cause) == BetterPvSessionAuth.Failure.AUTH_REJECTED
+			&& BetterPvSessionAuth.invalidatesSession(cause)
 			&& (invalidated || BetterPvSessionAuth.hasReplacement(scope, response.request()));
 	}
 

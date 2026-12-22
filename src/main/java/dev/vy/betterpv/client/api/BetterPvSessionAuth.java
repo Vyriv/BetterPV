@@ -148,7 +148,8 @@ public final class BetterPvSessionAuth {
 
 	static boolean handleResourceFailure(RequestScope scope, HttpResponse<?> response, String responseBody, long elapsedMillis, int attempt) {
 		String cause = SessionAuthPolicy.responseCause(response.statusCode(), responseBody);
-		boolean invalidatesAccess = response.statusCode() == 401 && invalidatesSession(cause);
+		Failure failure = resourceAuthFailure(response, cause);
+		boolean invalidatesAccess = failure == Failure.AUTH_REJECTED && response.statusCode() == 401 && invalidatesSession(cause);
 		synchronized (LOCK) {
 			if (!isCurrent(scope) || !usedCurrentAccess(response.request())) return false;
 			if (invalidatesAccess) accessRejected = true;
@@ -161,13 +162,7 @@ public final class BetterPvSessionAuth {
 					}
 				}
 			}
-			Failure failure = response.statusCode() == 426 ? Failure.AUTH_PROTOCOL_UNAVAILABLE : switch (cause) {
-				case "request_timestamp_out_of_window" -> Failure.CLOCK_OUT_OF_SYNC;
-				case "access_restricted", "session_access_denied" -> Failure.ACCESS_RESTRICTED;
-				case "auth_upgrade_required" -> Failure.AUTH_PROTOCOL_UNAVAILABLE;
-				default -> response.statusCode() == 429 ? Failure.RESOURCE_RATE_LIMITED
-					: response.statusCode() >= 500 ? Failure.SERVER_AUTH_UNAVAILABLE : Failure.AUTH_REJECTED;
-			};
+			if (failure == Failure.NONE) return false;
 			failedResource = response.request().uri();
 			resourceFailureAtNanos = System.nanoTime();
 			lastFailure = failure;
@@ -177,6 +172,28 @@ public final class BetterPvSessionAuth {
 				ProtectedGet.serverRequestId(response));
 			return invalidatesAccess;
 		}
+	}
+
+	/** Auth middleware errors have explicit causes. Proxy failures can have the same HTTP status. */
+	static Failure resourceAuthFailure(HttpResponse<?> response, String cause) {
+		int status = response.statusCode();
+		if (status == 429) return Failure.RESOURCE_RATE_LIMITED;
+		if (response.headers().firstValue("X-Hypixel-Upstream-Status").isPresent()
+			|| response.headers().firstValue("X-Hypixel-Cache").isPresent()) return Failure.NONE;
+		if (status == 426) return Failure.AUTH_PROTOCOL_UNAVAILABLE;
+		if (status >= 500) return switch (cause) {
+			case "session_auth_unavailable" -> Failure.SERVER_AUTH_UNAVAILABLE;
+			case "access_check_unavailable" -> Failure.ACCESS_UNAVAILABLE;
+			default -> Failure.NONE;
+		};
+		if (status == 401 || status == 403) return switch (cause) {
+			case "request_timestamp_out_of_window" -> Failure.CLOCK_OUT_OF_SYNC;
+			case "access_restricted", "session_access_denied" -> Failure.ACCESS_RESTRICTED;
+			case "auth_upgrade_required" -> Failure.AUTH_PROTOCOL_UNAVAILABLE;
+			case "unauthorized", "session_revoked_or_expired", "invalid_request_proof", "request_replayed" -> Failure.AUTH_REJECTED;
+			default -> Failure.NONE;
+		};
+		return Failure.NONE;
 	}
 
 	static void handleResourceSuccess(RequestScope scope, HttpRequest request, long startedNanos) {
@@ -396,7 +413,7 @@ public final class BetterPvSessionAuth {
 			} else if (!authorizationUnavailable && isTokenValid()) {
 				return Optional.empty();
 			}
-			if (mc == null || mc.gui == null || !shouldNotifyLocked(failure)) return Optional.of(failure.userMessage());
+			if (failure == Failure.RESOURCE_RATE_LIMITED || mc == null || mc.gui == null || !shouldNotifyLocked(failure)) return Optional.of(failure.userMessage());
 			report = copyableReport(failure);
 		}
 		mc.execute(() -> {

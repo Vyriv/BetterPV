@@ -733,7 +733,11 @@ public final class HypixelApiClient {
 				if (allowReauth && recoverable && budget.canRetryAfter(0L)) {
 					return getJson(url, false, allowTransportRetry, timing.retry(), needsProxyAuth, scope, budget);
 				}
-				BetterPV.LOGGER.warn("Hypixel GET {} unauthorized after re-auth", url);
+				if (timing.problem() != null && BetterPvSessionAuth.resourceAuthFailure(response,
+					SessionAuthPolicy.responseCause(401, responseBody)) == BetterPvSessionAuth.Failure.NONE) {
+					timing.problem().message = "Profile request rejected (HTTP 401)";
+				}
+				BetterPV.LOGGER.warn("Hypixel GET {} unauthorized", url);
 				return Optional.empty();
 			}
 			if (needsProxyAuth && ProtectedGet.isTransient(response.statusCode())) {
@@ -744,7 +748,10 @@ public final class HypixelApiClient {
 				}
 				BetterPvSessionAuth.handleResourceFailure(scope, response, new String(bytes, StandardCharsets.UTF_8),
 					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
-				if (timing.problem() != null) timing.problem().message = response.statusCode() == 429
+				var authFailure = BetterPvSessionAuth.resourceAuthFailure(response,
+					SessionAuthPolicy.responseCause(response.statusCode(), new String(bytes, StandardCharsets.UTF_8)));
+				if (timing.problem() != null && (authFailure == BetterPvSessionAuth.Failure.NONE
+					|| authFailure == BetterPvSessionAuth.Failure.RESOURCE_RATE_LIMITED)) timing.problem().message = response.statusCode() == 429
 					? ProtectedGet.rateLimitMessage(retryAfter) : "Profile service unavailable (HTTP " + response.statusCode() + ")";
 				return Optional.empty();
 			}
@@ -757,6 +764,11 @@ public final class HypixelApiClient {
 						TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
 				}
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
+				if (blocked == null && needsProxyAuth && timing.problem() != null && response.statusCode() >= 400
+					&& BetterPvSessionAuth.resourceAuthFailure(response, SessionAuthPolicy.responseCause(response.statusCode(),
+						new String(bytes, StandardCharsets.UTF_8))) == BetterPvSessionAuth.Failure.NONE) {
+					timing.problem().message = "Profile request failed (HTTP " + response.statusCode() + ")";
+				}
 				if (blocked == null) BetterPV.LOGGER.warn("Hypixel GET {} failed status={}", url, response.statusCode());
 				return Optional.empty();
 			}

@@ -54,6 +54,8 @@ assets/minecraft/lang/
 !/src/test/java/dev/vy/
 !/src/test/java/dev/vy/betterpv/
 !/src/test/java/dev/vy/betterpv/client/
+!/src/test/java/dev/vy/betterpv/client/api/
+!/src/test/java/dev/vy/betterpv/client/api/SessionAuthChallengeTest.java
 !/src/test/java/dev/vy/betterpv/client/price/
 !/src/test/java/dev/vy/betterpv/client/price/NetworthPricingRegressionTest.java
 

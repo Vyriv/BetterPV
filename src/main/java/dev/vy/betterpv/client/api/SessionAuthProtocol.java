@@ -92,7 +92,7 @@ final class SessionAuthProtocol {
 		}
 	}
 
-	record Challenge(String id, String serverId) {}
+	record Challenge(String id, String clientNonce, String serverId) {}
 
 	record Proof(String scheme, String credential, String timestamp, String nonce, String signature, String correlation, String build) {
 		HttpRequest.Builder apply(HttpRequest.Builder builder) {
@@ -129,20 +129,29 @@ final class SessionAuthProtocol {
 
 	long nowNanos() { return monotonicClock.getAsLong(); }
 
-	HttpRequest challenge(String username, String publicKey, String correlation) {
+	static String newClientNonce() {
+		byte[] random = new byte[32];
+		RANDOM.nextBytes(random);
+		return HexFormat.of().formatHex(random);
+	}
+
+	HttpRequest challenge(String username, String publicKey, String clientNonce, String correlation) {
 		var data = new JsonObject();
 		data.addProperty("username", username);
 		data.addProperty("publicKey", publicKey);
+		data.addProperty("clientNonce", clientNonce);
 		return post("/challenge", correlation, data).build();
 	}
 
-	static Challenge parseChallenge(Reply reply) {
+	static Challenge parseChallenge(Reply reply, String username, String publicKey, String clientNonce) {
 		var root = responseObject(reply);
 		String id = string(root, "challengeId");
-		String serverId = string(root, "serverId");
-		if (id.length() != 43 || !BASE64URL.matcher(id).matches() || !serverId.matches("[0-9a-f]{40}")
+		if (id.length() != 43 || !BASE64URL.matcher(id).matches() || root.has("serverId")
 			|| integer(root, "expiresIn") != 60L) throw invalid();
-		return new Challenge(id, serverId);
+		// Every input to the Mojang value comes from this client.
+		String serverId = sha256(String.join("\n", "api.vyriv.dev/betterpv/mojang/v1", username, publicKey, clientNonce)
+			.getBytes(StandardCharsets.UTF_8)).substring(0, 40);
+		return new Challenge(id, clientNonce, serverId);
 	}
 
 	HttpRequest exchange(Challenge challenge, String username, String publicKey, Signer signer, String correlation)
@@ -150,9 +159,9 @@ final class SessionAuthProtocol {
 		var data = new JsonObject();
 		data.addProperty("challengeId", challenge.id());
 		data.addProperty("username", username);
-		data.addProperty("serverId", challenge.serverId());
+		data.addProperty("clientNonce", challenge.clientNonce());
 		data.addProperty("publicKey", publicKey);
-		data.addProperty("signature", signer.sign(String.join("\n", "betterpv-auth-v3", challenge.id(), username,
+		data.addProperty("signature", signer.sign(String.join("\n", "betterpv-auth-v3-client-nonce", challenge.id(), username,
 			challenge.serverId(), publicKey)));
 		return post("", correlation, data).build();
 	}

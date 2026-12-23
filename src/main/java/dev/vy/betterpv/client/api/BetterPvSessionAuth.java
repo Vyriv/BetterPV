@@ -707,14 +707,15 @@ public final class BetterPvSessionAuth {
 	private static Optional<String> exchangeProof(AuthOwner owner, String username, String publicKey, Signer signer,
 		Predicate<String> join, Transport transport, String correlation) throws Exception {
 		if (!owns(owner)) return Optional.empty();
-		Attempt challengeReply = protocol.send(protocol.challenge(username, publicKey, correlation), transport);
+		String clientNonce = SessionAuthProtocol.newClientNonce();
+		Attempt challengeReply = protocol.send(protocol.challenge(username, publicKey, clientNonce, correlation), transport);
 		if (!owns(owner)) return Optional.empty();
 		SessionAuthProtocol.Challenge challenge;
 		try {
 			if (challengeReply.reply() == null || !challengeReply.reply().successful()) {
 				return failedExchange(owner, Stage.CHALLENGE, challengeReply, 1, correlation, false);
 			}
-			challenge = SessionAuthProtocol.parseChallenge(challengeReply.reply());
+			challenge = SessionAuthProtocol.parseChallenge(challengeReply.reply(), username, publicKey, clientNonce);
 		} catch (RuntimeException invalid) {
 			return failedExchange(owner, Stage.CHALLENGE, challengeReply, 1, correlation, true);
 		}

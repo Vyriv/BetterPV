@@ -51,9 +51,10 @@ final class SessionAuthProtocol {
 
 	enum Delivery { RESPONSE, TIMEOUT, INTERRUPTED, INCOMPLETE, NETWORK }
 
-	record Reply(int status, String body, HttpHeaders headers) {
+	record Reply(int status, String body, HttpHeaders headers, HttpResponse<?> response) {
+		Reply(int status, String body, HttpHeaders headers) { this(status, body, headers, null); }
 		static Reply from(HttpResponse<String> response) {
-			return new Reply(response.statusCode(), response.body(), response.headers());
+			return new Reply(response.statusCode(), response.body(), response.headers(), response);
 		}
 
 		boolean successful() { return status >= 200 && status < 300; }
@@ -114,7 +115,7 @@ final class SessionAuthProtocol {
 	private final URI base;
 	private final String build;
 	private final LongSupplier monotonicClock;
-	private final InstantSource wallClock;
+	private final AuthClock clock;
 
 	SessionAuthProtocol(URI base, String build) {
 		this(base, build, System::nanoTime, Clock.systemUTC());
@@ -124,7 +125,7 @@ final class SessionAuthProtocol {
 		this.base = base;
 		this.build = build;
 		this.monotonicClock = monotonicClock;
-		this.wallClock = wallClock;
+		this.clock = new AuthClock(wallClock, monotonicClock);
 	}
 
 	long nowNanos() { return monotonicClock.getAsLong(); }
@@ -192,7 +193,7 @@ final class SessionAuthProtocol {
 
 	private Proof sign(String method, URI uri, String scheme, String credential,
 		String correlation, Signer signer, String... renewalFields) throws Exception {
-		String timestamp = Long.toString(wallClock.instant().getEpochSecond());
+		String timestamp = Long.toString(Math.floorDiv(clock.millis(), 1000L));
 		byte[] random = new byte[18];
 		RANDOM.nextBytes(random);
 		String nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
@@ -223,7 +224,19 @@ final class SessionAuthProtocol {
 			delivery = exception instanceof java.io.EOFException || exception.getCause() instanceof java.io.EOFException
 				? Delivery.INCOMPLETE : Delivery.NETWORK;
 		}
-		return new Attempt(reply, delivery, started, nowNanos(), wallClock.millis(), incompleteResponse);
+		long finished = nowNanos();
+		if (reply != null && reply.response() != null && reply.successful()) clock.observe(reply.response(), started, finished);
+		return new Attempt(reply, delivery, started, finished, clock.millis(), incompleteResponse);
+	}
+
+	boolean correctClock(Attempt attempt) {
+		return attempt.reply() != null && attempt.reply().status() == 401 && attempt.reply().response() != null
+			&& clock.observe(attempt.reply().response(), attempt.startedNanos(), attempt.finishedNanos());
+	}
+
+	boolean correctResourceClock(HttpResponse<?> response, long elapsedMillis) {
+		long finished = nowNanos();
+		return clock.observe(response, finished - TimeUnit.MILLISECONDS.toNanos(elapsedMillis), finished);
 	}
 
 	static Reply sendHttp(HttpClient client, HttpRequest request) throws IOException, InterruptedException {

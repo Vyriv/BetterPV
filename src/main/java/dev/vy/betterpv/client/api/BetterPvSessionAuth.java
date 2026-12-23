@@ -163,6 +163,8 @@ public final class BetterPvSessionAuth {
 				}
 			}
 			if (failure == Failure.NONE) return false;
+			if (failure == Failure.CLOCK_OUT_OF_SYNC && response.statusCode() == 401 && attempt == 1
+				&& protocol.correctResourceClock(response, elapsedMillis)) return true;
 			failedResource = response.request().uri();
 			resourceFailureAtNanos = System.nanoTime();
 			lastFailure = failure;
@@ -584,6 +586,7 @@ public final class BetterPvSessionAuth {
 
 	private static Optional<String> renewOnce(AuthOwner owner) {
 		// Recovering an expired access JWT can require one fresh rotation of its successor.
+		boolean clockRetried = false;
 		for (int hop = 0; hop < 2; hop++) {
 			Credentials source;
 			SessionRenewal operation;
@@ -623,6 +626,12 @@ public final class BetterPvSessionAuth {
 			}
 			synchronized (LOCK) {
 				if (!ownsLocked(owner) || credentials != source || renewal != operation) return Optional.empty();
+				if (outcome == RenewOutcome.CLOCK && !clockRetried && protocol.correctClock(attempt)) {
+					clockRetried = true;
+					hop--;
+					BetterPV.LOGGER.info("BetterPV auth clock corrected from HTTPS API response; retrying renewal");
+					continue;
+				}
 				if (next == null) return failedRenewalLocked(source, operation, attempt, outcome, correlation);
 				installCredentialsLocked(next);
 				recoveredDuringGrant |= next.recovered();

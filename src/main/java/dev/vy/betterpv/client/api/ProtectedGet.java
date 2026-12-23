@@ -118,6 +118,8 @@ public final class ProtectedGet {
 		if (!BetterPvSessionAuth.isCurrent(scope)) return false;
 		String cause = BetterPvSessionAuth.unauthorizedCause(body);
 		boolean invalidated = BetterPvSessionAuth.handleResourceFailure(scope, response, body, elapsedMillis, attempt);
+		if (BetterPvSessionAuth.resourceAuthFailure(response, cause) == BetterPvSessionAuth.Failure.CLOCK_OUT_OF_SYNC)
+			return invalidated;
 		return BetterPvSessionAuth.resourceAuthFailure(response, cause) == BetterPvSessionAuth.Failure.AUTH_REJECTED
 			&& BetterPvSessionAuth.invalidatesSession(cause)
 			&& (invalidated || BetterPvSessionAuth.hasReplacement(scope, response.request()));

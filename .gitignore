@@ -57,3 +57,8 @@ assets/minecraft/lang/
 /tests/
 /fixtures/
 /benchmarks/
+
+# Local pricing audit outputs
+/docs/economic-classification-lime.csv
+/docs/economic-evidence-policy.json
+/docs/enchantment-classification-lime.csv

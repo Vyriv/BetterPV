@@ -201,4 +201,9 @@ public final class ProtectedGet {
 	static boolean retryableTransport(IOException exception) {
 		return !(exception instanceof HttpTimeoutException || exception instanceof HypixelApiClient.ResponseTooLarge);
 	}
+
+	static boolean retryableProfileTransport(IOException exception) {
+		return !(exception instanceof HypixelApiClient.ResponseTooLarge
+			|| exception instanceof javax.net.ssl.SSLHandshakeException);
+	}
 }

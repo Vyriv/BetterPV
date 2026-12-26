@@ -45,6 +45,7 @@ public final class HypixelApiClient {
 	private static final Duration PROFILE_HEADERS_TIMEOUT = Duration.ofSeconds(14);
 	private static final Duration PROTECTED_GET_BUDGET = TIMEOUT.plusSeconds(10);
 	private static final Duration PROTECTED_GET_RETRY_WINDOW = TIMEOUT.plusSeconds(3);
+	private static final Duration PROFILE_BODY_IDLE_TIMEOUT = Duration.ofSeconds(6);
 	static final int MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 	private static final Duration UUID_LOOKUP_TIMEOUT = Duration.ofSeconds(5);
 	// The server may try two Mojang endpoints before answering from an older entry.
@@ -686,7 +687,8 @@ public final class HypixelApiClient {
 			if (retry && !budget.canRetryAfter(0L)) return Optional.empty();
 			builder.timeout(retry ? budget.attemptTimeout(headerTimeout) : headerTimeout);
 			if (needsProxyAuth && !retry) {
-				budget = new ProtectedGet.Budget(PROTECTED_GET_BUDGET, PROTECTED_GET_RETRY_WINDOW, System::nanoTime);
+				budget = new ProtectedGet.Budget(PROTECTED_GET_BUDGET,
+					profile ? PROTECTED_GET_BUDGET : PROTECTED_GET_RETRY_WINDOW, System::nanoTime);
 			}
 			long startedNanos = System.nanoTime();
 			HttpRequest request = builder.build();
@@ -695,7 +697,8 @@ public final class HypixelApiClient {
 				response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
 			} catch (IOException exception) {
 				if (needsProxyAuth) ProtectedGetTrace.failure(request, timing.attempt(), startedNanos, "awaiting_headers", exception);
-				if (allowTransportRetry && budget != null && ProtectedGet.retryableTransport(exception)
+				if (allowTransportRetry && budget != null
+					&& (profile ? ProtectedGet.retryableProfileTransport(exception) : ProtectedGet.retryableTransport(exception))
 					&& budget.waitForRetry(scope, 0L)) {
 					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
@@ -706,8 +709,16 @@ public final class HypixelApiClient {
 			byte[] bytes;
 			BodyReadTiming bodyRead = new BodyReadTiming(response.body(), headersNanos);
 			try (bodyRead) {
+				if (profile && response.statusCode() == 200) {
+					checkAdvertisedSize(response, "Content-Length");
+					checkAdvertisedSize(response, "X-Hypixel-Response-Bytes");
+				}
 				bytes = budget == null ? readResponseBytes(bodyRead, MAX_RESPONSE_BYTES)
-					: BodyDeadline.readAllBytes(bodyRead, budget.remainingNanos(retry));
+					: BodyDeadline.readAllBytes(bodyRead, budget.remainingNanos(retry), profile);
+				if (profile && response.statusCode() == 200) {
+					checkResponseLength(response, "Content-Length", bytes.length);
+					if (bytes.length == 0) throw new IOException("Empty profile response");
+				}
 			} catch (IOException exception) {
 				if (needsProxyAuth) ProtectedGetTrace.failure(request, timing.attempt(), startedNanos, "reading_body", exception);
 				logTiming(url, response, bodyRead.bytesRead(), timing, startedNanos, headersNanos, System.nanoTime(), 0L, 0L, bodyRead);
@@ -717,7 +728,8 @@ public final class HypixelApiClient {
 					return Optional.empty();
 				}
 				if ((streamed || profile && response.statusCode() == 200) && allowTransportRetry && budget != null
-					&& ProtectedGet.retryableTransport(exception) && budget.waitForRetry(scope, 0L)) {
+					&& (profile ? ProtectedGet.retryableProfileTransport(exception) : ProtectedGet.retryableTransport(exception))
+					&& budget.waitForRetry(scope, 0L)) {
 					BetterPV.LOGGER.warn("Hypixel GET {} body interrupted, retrying once", url);
 					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
@@ -742,14 +754,19 @@ public final class HypixelApiClient {
 			}
 			if (needsProxyAuth && ProtectedGet.isTransient(response.statusCode())) {
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, 0L, 0L, bodyRead);
+				String responseBody = new String(bytes, StandardCharsets.UTF_8);
+				if (profile && response.statusCode() == 502 && profileSizeFailure(responseBody)) {
+					if (timing.problem() != null) timing.problem().message = "Profile response exceeded the size limit";
+					return Optional.empty();
+				}
 				long retryAfter = ProtectedGet.retryAfterMillis(response);
 				if (allowTransportRetry && !ProtectedGet.localRateLimit(response) && budget.waitForRetry(scope, retryAfter)) {
 					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
-				BetterPvSessionAuth.handleResourceFailure(scope, response, new String(bytes, StandardCharsets.UTF_8),
+				BetterPvSessionAuth.handleResourceFailure(scope, response, responseBody,
 					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), timing.attempt());
 				var authFailure = BetterPvSessionAuth.resourceAuthFailure(response,
-					SessionAuthPolicy.responseCause(response.statusCode(), new String(bytes, StandardCharsets.UTF_8)));
+					SessionAuthPolicy.responseCause(response.statusCode(), responseBody));
 				if (timing.problem() != null && (authFailure == BetterPvSessionAuth.Failure.NONE
 					|| authFailure == BetterPvSessionAuth.Failure.RESOURCE_RATE_LIMITED)) timing.problem().message = response.statusCode() == 429
 					? ProtectedGet.rateLimitMessage(retryAfter) : "Profile service unavailable (HTTP " + response.statusCode() + ")";
@@ -785,6 +802,13 @@ public final class HypixelApiClient {
 				TimedInputStream timedBody = new TimedInputStream(body, MAX_RESPONSE_BYTES);
 				try (Reader reader = new InputStreamReader(timedBody, StandardCharsets.UTF_8)) {
 					element = JsonParser.parseReader(reader);
+					if (profile) {
+						// Consume the complete gzip trailer and verify the decoded representation.
+						reader.transferTo(java.io.Writer.nullWriter());
+						bodyRead.decodedBytes = MAX_RESPONSE_BYTES - timedBody.remaining;
+						checkResponseLength(response, "X-Hypixel-Response-Bytes", bodyRead.decodedBytes);
+						if (!element.isJsonObject()) throw new IOException("Invalid profile response root");
+					}
 				}
 				if (body instanceof GZIPInputStream) {
 					gzipNanos += timedBody.readNanos();
@@ -793,11 +817,14 @@ public final class HypixelApiClient {
 				long parseNanos = System.nanoTime() - parseStartedNanos;
 				logTiming(url, response, bytes.length, timing, startedNanos, headersNanos, bodyNanos, gzipNanos, Math.max(0L, parseNanos - gzipNanos), bodyRead);
 				if (exception.getCause() instanceof ResponseTooLarge tooLarge) throw tooLarge;
-				if (!(exception instanceof ResponseTooLarge) && (streamed || profile && exception instanceof IOException) && allowTransportRetry
+				if (profile && needsProxyAuth) ProtectedGetTrace.failure(request, timing.attempt(), startedNanos,
+					"decoding_body", exception instanceof IOException io ? io : new IOException("Invalid profile JSON"));
+				if (!(exception instanceof ResponseTooLarge) && (streamed || profile) && allowTransportRetry
 					&& budget != null && budget.waitForRetry(scope, 0L)) {
-					BetterPV.LOGGER.warn("Hypixel GET {} stream incomplete ({}), retrying once", url, exception.toString());
+					BetterPV.LOGGER.warn("Hypixel GET {} incomplete ({}), retrying once", url, exception.getClass().getSimpleName());
 					return getJson(url, allowReauth, false, timing.retry(), needsProxyAuth, scope, budget);
 				}
+				if (profile && exception instanceof JsonParseException) throw new IOException("Invalid profile response");
 				throw exception;
 			}
 			long parseNanos = System.nanoTime() - parseStartedNanos;
@@ -829,6 +856,33 @@ public final class HypixelApiClient {
 		return bytes;
 	}
 
+	private static void checkAdvertisedSize(HttpResponse<?> response, String header) throws IOException {
+		long size = advertisedLength(response, header);
+		if (size > MAX_RESPONSE_BYTES) throw new ResponseTooLarge();
+	}
+
+	private static void checkResponseLength(HttpResponse<?> response, String header, int received) throws IOException {
+		long size = advertisedLength(response, header);
+		if (size >= 0 && size != received) throw new IOException("Incomplete profile response (" + header + ")");
+	}
+
+	private static long advertisedLength(HttpResponse<?> response, String header) throws IOException {
+		try {
+			return response.headers().firstValueAsLong(header).orElse(-1L);
+		} catch (NumberFormatException invalid) {
+			throw new IOException("Invalid response length (" + header + ")");
+		}
+	}
+
+	private static boolean profileSizeFailure(String body) {
+		try {
+			JsonObject parsed = JsonParser.parseString(body).getAsJsonObject();
+			return parsed.has("cause") && "hypixel_response_too_large".equals(parsed.get("cause").getAsString());
+		} catch (RuntimeException invalid) {
+			return false;
+		}
+	}
+
 	static final class ResponseTooLarge extends IOException {
 		ResponseTooLarge() { super("Response exceeds its size limit"); }
 	}
@@ -844,27 +898,35 @@ public final class HypixelApiClient {
 			EXECUTOR.setRemoveOnCancelPolicy(true);
 		}
 
-		static byte[] readAllBytes(InputStream body, long remainingNanos) throws IOException {
-			var expired = new java.util.concurrent.atomic.AtomicBoolean();
-			ScheduledFuture<?> timeout = EXECUTOR.schedule(() -> {
-				expired.set(true);
+		static byte[] readAllBytes(BodyReadTiming body, long remainingNanos, boolean profile) throws IOException {
+			var expired = new java.util.concurrent.atomic.AtomicReference<String>();
+			java.util.function.Consumer<String> expire = reason -> {
+				if (!expired.compareAndSet(null, reason)) return;
 				try {
 					body.close();
 				} catch (IOException ignored) {
 					// The reader handles the interrupted transfer.
 				}
-			}, remainingNanos, TimeUnit.NANOSECONDS);
+			};
+			ScheduledFuture<?> timeout = EXECUTOR.schedule(() -> expire.accept("Response body deadline exceeded"),
+				remainingNanos, TimeUnit.NANOSECONDS);
+			ScheduledFuture<?> idle = profile ? EXECUTOR.scheduleWithFixedDelay(() -> {
+				if (System.nanoTime() - body.lastProgressNanos >= PROFILE_BODY_IDLE_TIMEOUT.toNanos()) {
+					expire.accept("Profile response body stalled");
+				}
+			}, 1L, 1L, TimeUnit.SECONDS) : null;
 			try {
 				byte[] bytes = readResponseBytes(body, MAX_RESPONSE_BYTES);
-				if (expired.get()) throw new java.net.http.HttpTimeoutException("Response body deadline exceeded");
+				if (expired.get() != null) throw new java.net.http.HttpTimeoutException(expired.get());
 				return bytes;
 			} catch (IOException interrupted) {
-				if (expired.get() && !(interrupted instanceof java.net.http.HttpTimeoutException)) {
-					throw new java.net.http.HttpTimeoutException("Response body deadline exceeded");
+				if (expired.get() != null && !(interrupted instanceof java.net.http.HttpTimeoutException)) {
+					throw new java.net.http.HttpTimeoutException(expired.get());
 				}
 				throw interrupted;
 			} finally {
 				timeout.cancel(false);
+				if (idle != null) idle.cancel(false);
 			}
 		}
 	}
@@ -884,10 +946,11 @@ public final class HypixelApiClient {
 		long completedNanos = System.nanoTime();
 		String path = url.startsWith(WORKER_BASE) ? url.substring(WORKER_BASE.length()) : url;
 		BetterPV.LOGGER.info(
-			"[PV timing] event=http_complete correlation_id={} server_request_id={} path={} queue_ms={} admission_ms={} headers_ms={} body_ms={} first_body_byte_ms={} max_read_wait_ms={} read_calls={} http_version={} content_length={} transfer_encoding={} gzip_ms={} json_ms={} total_ms={} stream={} status={} bytes={} encoding={} cache={} server=[{}] upstream=[bytes={} enc={} prevAge={} {}] arrival=[{}]",
+			"[PV timing] event=http_complete correlation_id={} server_request_id={} path={} attempt={} queue_ms={} admission_ms={} headers_ms={} body_ms={} first_body_byte_ms={} max_read_wait_ms={} read_calls={} http_version={} content_length={} transfer_encoding={} gzip_ms={} json_ms={} total_ms={} stream={} status={} bytes={} decoded_bytes={} encoding={} cache={} compression={} server=[{}] upstream=[bytes={} enc={} prevAge={} {}] arrival=[{}]",
 			timing.correlationId(),
 			ProtectedGet.serverRequestId(response),
 			path,
+			timing.attempt(),
 			millis(timing.taskStartedNanos() - timing.queuedNanos()),
 			millis(startedNanos - timing.taskStartedNanos()),
 			millis(headersNanos - startedNanos),
@@ -904,8 +967,10 @@ public final class HypixelApiClient {
 			response.headers().firstValue("x-hypixel-stream").orElse("0"),
 			response.statusCode(),
 			bytes,
+			bodyRead.decodedBytes,
 			response.headers().firstValue("Content-Encoding").orElse("none"),
 			response.headers().firstValue("x-hypixel-cache").orElse("-"),
+			response.headers().firstValue("x-hypixel-compression").orElse("-"),
 			response.headers().firstValue("server-timing").orElse(""),
 			response.headers().firstValue("x-hypixel-upstream-bytes").orElse("-"),
 			response.headers().firstValue("x-hypixel-upstream-encoding").orElse("-"),
@@ -945,13 +1010,16 @@ public final class HypixelApiClient {
 		private final InputStream delegate;
 		private final long headersNanos;
 		private long firstByteNanos;
+		private volatile long lastProgressNanos;
 		private long maxReadWaitNanos;
 		private int readCalls;
 		private int bytesRead;
+		private int decodedBytes = -1;
 
 		BodyReadTiming(InputStream delegate, long headersNanos) {
 			this.delegate = delegate;
 			this.headersNanos = headersNanos;
+			this.lastProgressNanos = headersNanos;
 		}
 
 		@Override
@@ -985,6 +1053,7 @@ public final class HypixelApiClient {
 			this.readCalls++;
 			this.maxReadWaitNanos = Math.max(this.maxReadWaitNanos, finished - started);
 			if (count > 0) {
+				this.lastProgressNanos = finished;
 				if (this.firstByteNanos == 0L) {
 					this.firstByteNanos = finished;
 				}

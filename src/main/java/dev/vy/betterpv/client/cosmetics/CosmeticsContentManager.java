@@ -360,13 +360,6 @@ public final class CosmeticsContentManager {
 		RankPrefixFile rankPrefix;
 		String capeResourcePath;
 		String capeUrl;
-		Float scale;
-		Float scaleX;
-		Float scaleY;
-		Float scaleZ;
-		Float widthBlocks;
-		Float heightBlocks;
-		Float depthBlocks;
 
 		PlayerCustomizationFile normalized() {
 			username = username == null ? "" : username.trim();
@@ -408,13 +401,6 @@ public final class CosmeticsContentManager {
 			merged.rankPrefix = overlay.rankPrefix != null ? overlay.rankPrefix : rankPrefix;
 			merged.capeResourcePath = overlay.capeResourcePath != null ? overlay.capeResourcePath : capeResourcePath;
 			merged.capeUrl = overlay.capeUrl != null ? overlay.capeUrl : capeUrl;
-			merged.scale = overlay.scale != null ? overlay.scale : scale;
-			merged.scaleX = overlay.scaleX != null ? overlay.scaleX : scaleX;
-			merged.scaleY = overlay.scaleY != null ? overlay.scaleY : scaleY;
-			merged.scaleZ = overlay.scaleZ != null ? overlay.scaleZ : scaleZ;
-			merged.widthBlocks = overlay.widthBlocks != null ? overlay.widthBlocks : widthBlocks;
-			merged.heightBlocks = overlay.heightBlocks != null ? overlay.heightBlocks : heightBlocks;
-			merged.depthBlocks = overlay.depthBlocks != null ? overlay.depthBlocks : depthBlocks;
 			return merged;
 		}
 	}

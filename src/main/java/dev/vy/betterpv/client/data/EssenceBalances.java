@@ -5,25 +5,21 @@ import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 
 /** Canonical essence quantities for the shop panels and profile valuation. */
 public final class EssenceBalances {
 	private EssenceBalances() {}
 
+	/** Legacy zero default for callers of currencies whose missing value means zero. */
 	public static int balance(JsonObject member, String type) {
-		JsonObject currencies = member == null ? null : Leveling.obj(member.get("currencies"));
-		JsonObject raw = currencies == null ? null : Leveling.obj(currencies.get("essence"));
-		if (raw != null) {
-			Integer exact = amount(raw.get(type));
-			if (exact != null) return exact;
-			for (var entry : raw.entrySet()) {
-				if (!type.equals(type(entry.getKey()))) continue;
-				Integer alias = amount(entry.getValue());
-				if (alias != null) return alias;
-			}
-		}
-		Integer legacy = "FOSSIL".equals(type) ? fossilDust(member) : null;
-		return legacy == null ? 0 : legacy;
+		return lookup(member, type).orElse(0);
+	}
+
+	/** Missing or invalid currency data is distinct from an explicit zero. */
+	public static OptionalInt lookup(JsonObject member, String type) {
+		Integer amount = read(member).get(type);
+		return amount == null ? OptionalInt.empty() : OptionalInt.of(amount);
 	}
 
 	public static Map<String, Integer> read(JsonObject member) {
@@ -42,14 +38,7 @@ public final class EssenceBalances {
 				if (amount != null) balances.putIfAbsent(type(entry.getKey()), amount);
 			}
 		}
-		Integer dust = fossilDust(member);
-		if (dust != null) balances.putIfAbsent("FOSSIL", dust);
 		return balances;
-	}
-
-	private static Integer fossilDust(JsonObject member) {
-		JsonObject glacite = member == null ? null : Leveling.obj(member.get("glacite_player_data"));
-		return glacite == null ? null : amount(glacite.get("fossil_dust"));
 	}
 
 	private static String type(String key) {

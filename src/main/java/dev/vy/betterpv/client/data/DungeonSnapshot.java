@@ -50,7 +50,11 @@ public final class DungeonSnapshot {
 		}
 	}
 
-	public record EssenceShop(String id, String name, long balance, String iconId, List<EssencePerk> perks) {
+	public record EssenceShop(String id, String name, long balance, String iconId, List<EssencePerk> perks, boolean balanceAvailable) {
+		public EssenceShop(String id, String name, long balance, String iconId, List<EssencePerk> perks) {
+			this(id, name, balance, iconId, perks, true);
+		}
+
 		public static EssenceShop empty(String id, String name) {
 			String icon = switch (id == null ? "" : id) {
 				case "wither" -> "ESSENCE_WITHER";
@@ -66,7 +70,7 @@ public final class DungeonSnapshot {
 				case "safari" -> "ESSENCE_SAFARI";
 				default -> "ESSENCE_WITHER";
 			};
-			return new EssenceShop(id, name, 0L, icon, List.of());
+			return new EssenceShop(id, name, 0L, icon, List.of(), false);
 		}
 	}
 

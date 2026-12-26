@@ -216,6 +216,10 @@ public final class NetworthCalculator {
 		if (incompleteItems > 0 || petTotals.unpriced() > 0 || partialItems > 0) note = (note.isBlank() ? "" : note + " ")
 			+ incompleteItems + " item stacks and " + petTotals.unpriced() + " pets have unresolved base prices; "
 			+ partialItems + " item stacks have missing optional components; networth is partial.";
+		var essence = dev.vy.betterpv.client.data.EssenceBalances.read(member);
+		if (filter.accepts(false) && (!essence.containsKey("FOSSIL") || !essence.containsKey("FOREST"))) {
+			note += (note.isBlank() ? "" : " ") + "Some essence balances are unavailable from API; networth is partial.";
+		}
 		if (estimatedItems > 0) note += " " + estimatedItems + " item stacks use estimated prices.";
 		lines.sort((a, b) -> Double.compare(b.value(), a.value()));
 		return new NetworthBreakdown(total, lines, note);

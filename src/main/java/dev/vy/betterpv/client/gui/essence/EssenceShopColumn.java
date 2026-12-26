@@ -49,7 +49,7 @@ public final class EssenceShopColumn {
 		g.enableScissor(x, y, x + w, y + h);
 
 		String name = shop.name() == null ? "" : shop.name();
-		String bal = balance(shop.balance());
+		String bal = balance(shop);
 		int headerLabelX = 16 + 3;
 		int avail = Math.max(1, w - headerLabelX);
 		int nameW = PvDraw.widthBold(font, name);
@@ -105,6 +105,14 @@ public final class EssenceShopColumn {
 		}
 
 		g.disableScissor();
+	}
+
+	public static String balance(DungeonSnapshot.EssenceShop shop) {
+		return shop.balanceAvailable() ? balance(shop.balance()) : "Unavailable";
+	}
+
+	public static String balanceFull(DungeonSnapshot.EssenceShop shop) {
+		return shop.balanceAvailable() ? FormatUtil.commas(shop.balance()) : "Unavailable";
 	}
 
 	public static String balance(long balance) {

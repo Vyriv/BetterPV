@@ -240,8 +240,10 @@ public final class EssenceShopData {
 			int level = Math.max(0, Math.min(def.maxLevel(), perkLevel(perks, def)));
 			list.add(new DungeonSnapshot.EssencePerk(def.id(), def.name(), level, def.maxLevel()));
 		}
+		var balance = dev.vy.betterpv.client.data.EssenceBalances.lookup(member, currencyKey);
+		boolean available = balance.isPresent() || !("FOSSIL".equals(currencyKey) || "FOREST".equals(currencyKey));
 		return new DungeonSnapshot.EssenceShop(
-			id, name, essenceBalance(member, currencyKey), iconId, List.copyOf(list)
+			id, name, balance.orElse(0), iconId, List.copyOf(list), available
 		);
 	}
 

@@ -218,7 +218,7 @@ public final class EssencePage {
 
 		PvDraw.IconTextAlign headerAlign = PvDraw.IconTextAlign.of(top, EssenceLayout.DETAIL_HEADER_H, 16, font.lineHeight);
 		g.item(EssenceIcons.shop(shop.iconId()), cx, headerAlign.iconY());
-		String balance = loaded(shop) ? FormatUtil.commas(shop.balance()) : "...";
+		String balance = loaded(shop) ? EssenceShopColumn.balanceFull(shop) : "...";
 		String balanceLabel = "Balance ";
 		int balanceW = PvDraw.widthBold(font, balance);
 		int titleX = cx + 16 + ICON_GAP;
@@ -255,6 +255,8 @@ public final class EssencePage {
 				if (summary.unknownCostPerks() > 0) {
 					int n = summary.unknownCostPerks();
 					stat(g, font, "Unknown cost", n + (n == 1 ? " perk" : " perks"), PvDraw.COLOR_MUTED, rightX, y2, colW);
+				} else if (!shop.balanceAvailable()) {
+					stat(g, font, "Still needed", "Unavailable", PvDraw.COLOR_MUTED, rightX, y2, colW);
 				} else {
 					long needed = Math.max(0L, summary.toMax() - shop.balance());
 					stat(g, font, "Still needed", needed == 0L ? "None" : FormatUtil.commas(needed),
@@ -357,7 +359,7 @@ public final class EssencePage {
 		List<PvTooltip.Line> lines = new ArrayList<>();
 		lines.add(PvTooltip.Line.title(entry.def().name() + " Essence", entry.def().color()));
 		lines.add(PvTooltip.Line.divider());
-		lines.add(PvTooltip.Line.row("Balance", PvDraw.COLOR_MUTED, FormatUtil.commas(shop.balance()), PvDraw.COLOR_TEXT));
+		lines.add(PvTooltip.Line.row("Balance", PvDraw.COLOR_MUTED, EssenceShopColumn.balanceFull(shop), PvDraw.COLOR_TEXT));
 		if (!summary.loaded()) {
 			lines.add(PvTooltip.Line.meta("Loading shop..."));
 			return lines;
@@ -375,11 +377,16 @@ public final class EssencePage {
 			toMax += "+";
 		}
 		lines.add(PvTooltip.Line.row("Essence to max", PvDraw.COLOR_MUTED, toMax, PvDraw.COLOR_GOLD));
+		if (!shop.balanceAvailable()) {
+			lines.add(PvTooltip.Line.meta("Current balance unavailable from API"));
+		}
 		if (summary.unknownCostPerks() == 0) {
-			long needed = Math.max(0L, summary.toMax() - shop.balance());
-			lines.add(needed == 0L
-				? PvTooltip.Line.of("Enough to max", EssenceShopColumn.MAXED_COLOR)
-				: PvTooltip.Line.row("Still needed", PvDraw.COLOR_MUTED, FormatUtil.commas(needed), PvDraw.COLOR_TEXT));
+			if (shop.balanceAvailable()) {
+				long needed = Math.max(0L, summary.toMax() - shop.balance());
+				lines.add(needed == 0L
+					? PvTooltip.Line.of("Enough to max", EssenceShopColumn.MAXED_COLOR)
+					: PvTooltip.Line.row("Still needed", PvDraw.COLOR_MUTED, FormatUtil.commas(needed), PvDraw.COLOR_TEXT));
+			}
 		} else {
 			lines.add(PvTooltip.Line.meta(summary.unknownCostPerks() == 1
 				? "1 perk has an unknown cost, not counted"
@@ -393,7 +400,7 @@ public final class EssencePage {
 	}
 
 	private static String balanceShort(DungeonSnapshot.EssenceShop shop) {
-		return loaded(shop) ? EssenceShopColumn.balance(shop.balance()) : "...";
+		return loaded(shop) ? EssenceShopColumn.balance(shop) : "...";
 	}
 
 	private static List<Integer> groupSizes() {
